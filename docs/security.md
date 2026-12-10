@@ -1,0 +1,13 @@
+# Security model
+
+LemonGate protects remote access, not a compromised server or an attacker who already holds your credentials. Keep native Lemonade and backend listeners on loopback. Use a regular Lemonade API key plus a different server-only admin key.
+
+- Harness keys are forwarded unchanged for Lemonade to validate. An exact method/path policy limits them to inference and discovery; unknown routes and explicit management remain browser-only.
+- AuthCrunch authenticates browser administrators. Its access JWT lasts five minutes. Logout clears your browser cookie; a copied JWT can still work until expiry. Existing WebSockets are not revoked by deleting that cookie. Close administration tabs/connections when ending a session.
+- Only the public CA certificate is downloadable. Initial trust needs a trusted transfer or independent fingerprint check. Keep the private state volume and backups protected: they contain CA and signing keys.
+- The generated configuration bounds login request sizes, permits only the required login surface and removes inherited forward-proxy settings. AuthCrunch's optional profile, operator and documents applications are deliberately unavailable.
+- Only operator-configured loopback upstreams are supported. Do not replace the upstream with an untrusted service or remove the generated route/media guards.
+
+The release pins AuthCrunch 1.7.0 and includes its dependency notices. A clean malware scan is not a security guarantee; some upstream advisories are addressed through the restricted feature set and request boundaries rather than dependency updates. Changes to identity providers, exposed portal applications, tracing or upstream trust need a fresh assessment.
+
+Local login, native-key separation, CA trust/export and transport behaviour have automated tests. Real GitLab/OIDC configuration, hardware inference and model/backend installation still need qualification on the first Lemonade deployment.

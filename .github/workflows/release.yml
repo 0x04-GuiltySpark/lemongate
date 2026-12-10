@@ -1,0 +1,75 @@
+name: Release
+on:
+  push:
+    tags: ['v*']
+permissions:
+  contents: read
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  publish:
+    if: github.repository == '0x04-GuiltySpark/lemongate'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: write
+      packages: write
+    env:
+      GOTOOLCHAIN: local
+      TAG: ${{ github.ref_name }}
+    steps:
+      - name: Fetch tagged source
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$GITHUB_SHA" =~ ^[0-9a-f]{40}$ ]]
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          git init source
+          cd source
+          git remote add origin "https://github.com/${GITHUB_REPOSITORY}.git"
+          git fetch --depth=1 origin "$GITHUB_SHA"
+          git checkout --detach FETCH_HEAD
+      - name: Test and build release bundles
+        working-directory: source
+        shell: bash
+        run: |
+          set -euo pipefail
+          go version
+          go vet ./...
+          go test -race -count=1 ./...
+          scripts/release-build.sh "$TAG"
+          export LEMONGATE_AUTHCRUNCH_TEST="$PWD/dist/lemongate_${TAG#v}_linux_amd64/bin/authcrunch"
+          export LEMONGATE_BINARY_TEST="$PWD/dist/lemongate_${TAG#v}_linux_amd64/bin/lemongate"
+          export LEMONGATE_ADAPTER_TEST="$PWD/dist/lemongate_${TAG#v}_linux_amd64/bin/lemongate-adapter"
+          python3 scripts/integration.py
+          go build -o "$PWD/dist/oidc-fixture" ./scripts/oidc_fixture
+          export LEMONGATE_OIDC_FIXTURE_TEST="$PWD/dist/oidc-fixture"
+          python3 scripts/integration_oidc.py
+      - name: Publish container and release
+        working-directory: source
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo 'Release already exists; refusing to replace it' >&2
+            exit 1
+          fi
+          image=ghcr.io/0x04-guiltyspark/lemongate
+          mkdir -p dist/container/state
+          touch dist/container/state/.keep
+          cp "dist/lemongate_${TAG#v}_linux_amd64/bin/"* dist/container/
+          cp /etc/ssl/certs/ca-certificates.crt dist/container/ca-certificates.crt
+          cp -R "dist/lemongate_${TAG#v}_linux_amd64/licenses" dist/container/licenses
+          docker build --platform linux/amd64 --tag "$image:$TAG" .
+          printf '%s' "$GH_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          trap 'docker logout ghcr.io >/dev/null 2>&1 || true' EXIT
+          docker push "$image:$TAG"
+          docker save "$image:$TAG" | gzip -n > "dist/lemongate_${TAG#v}_linux_amd64_image.tar.gz"
+          (cd dist && sha256sum lemongate_*.tar.gz > SHA256SUMS)
+          gh release create "$TAG" dist/lemongate_*.tar.gz dist/SHA256SUMS \
+            --repo "$GITHUB_REPOSITORY" --verify-tag --draft --title "LemonGate $TAG" \
+            --notes "Linux amd64/arm64 bundles include LemonGate and AuthCrunch. Container: $image:$TAG (linux/amd64). See README for setup, CA trust and compatibility limits."
+          gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false --latest

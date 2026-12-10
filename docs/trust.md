@@ -1,0 +1,60 @@
+# Trust your LemonGate CA
+
+The CA certificate tells your laptop which server to trust. It is public and does **not** grant access to Lemonade. Your API key or browser login is still required.
+
+## First laptop
+
+Export `lemongate-root.crt` on the server using the README command, then copy it using an already trusted SSH connection:
+
+```bash
+scp your-server:~/lemongate-root.crt ./lemongate-root.crt
+openssl x509 -in lemongate-root.crt -noout -fingerprint -sha256
+```
+
+Compare the fingerprint with a trusted server console. An authenticated download page is convenient once trust exists; it cannot authenticate the first connection on its own. Do not use `curl -k`, disable verification or install a certificate from an unverified server.
+
+## Per-harness trust
+
+Keep the certificate in a stable location:
+
+```bash
+mkdir -p "$HOME/.config/lemongate"
+cp lemongate-root.crt "$HOME/.config/lemongate/root.crt"
+export NODE_EXTRA_CA_CERTS="$HOME/.config/lemongate/root.crt"
+```
+
+Start the Node/Bun harness after setting its CA environment. Actual support depends on its runtime; use its documented CA option if it supplies a custom TLS client. For Python clients using HTTPX:
+
+```bash
+export SSL_CERT_FILE="$HOME/.config/lemongate/root.crt"
+```
+
+A replacement CA bundle can remove trust in public services. If the harness also connects to public providers, use its documented additional-CA setting or a combined bundle instead. Requests-based Python clients use `REQUESTS_CA_BUNDLE`; it is not a universal Python switch.
+
+Verify with a harmless model-list request. The key stays out of shell history:
+
+```bash
+read -rs -p 'Lemonade API key: ' LEMONADE_API_KEY; echo
+export LEMONADE_API_KEY
+curl --cacert "$HOME/.config/lemongate/root.crt" \
+  -H "Authorization: Bearer $LEMONADE_API_KEY" \
+  https://lemonade.home.arpa:8443/v1/models
+unset LEMONADE_API_KEY
+```
+
+## System and browser trust
+
+These operations require your laptop's administrative permission; review the certificate first.
+
+| Platform | Install public root |
+| --- | --- |
+| Fedora/RHEL | Copy to `/etc/pki/ca-trust/source/anchors/lemongate.crt`, then run `update-ca-trust` as administrator. |
+| Debian/Ubuntu | Copy to `/usr/local/share/ca-certificates/lemongate.crt`, then run `update-ca-certificates` as administrator. |
+| macOS | Import into Keychain Access, check its fingerprint and explicitly trust it for SSL. |
+| Windows | Import into the current user's Trusted Root Certification Authorities store after checking the fingerprint. |
+
+Browsers and harness runtimes can have separate trust stores. Confirm a clean browser and your actual harness both verify the configured hostname. An IP certificate does not automatically cover every hostname pointing at that IP.
+
+## Renewal and recovery
+
+Preserve the complete private server state volume during upgrades. Normal server certificate renewal keeps the same trust root. Deliberately replacing or losing the CA requires securely distributing and trusting the new root on each client, then removing the old trust entry. Never share the CA private key with a laptop or bundle one into an image.

@@ -1,0 +1,7 @@
+/dist/
+/temp/
+/state/
+/secrets/
+*.key
+*.pem
+*.crt

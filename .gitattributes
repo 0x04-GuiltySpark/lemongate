@@ -1,0 +1,3 @@
+* text=auto eol=lf
+# Preserve exact upstream legal-text bytes and their recorded checksums.
+third_party/** -text -whitespace

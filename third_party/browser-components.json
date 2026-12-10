@@ -1,0 +1,77 @@
+[
+  {
+    "package": "materialize-css",
+    "version": "1.0.0",
+    "metadata": "https://registry.npmjs.org/materialize-css/1.0.0",
+    "source": "https://registry.npmjs.org/materialize-css/-/materialize-css-1.0.0.tgz",
+    "source_sha256": "2b115821c99f2a2c00d0a6e804b714a5e55683fa06051e299d05af719fb2870a",
+    "integrity": "sha512-4/oecXl8y/1i8RDZvyvwAICyqwNoKU4or5uf8uoAd74k76KzZ0Llym4zhJ5lLNUskcqjO0AuMcvNyDkpz8Z6zw==",
+    "documents": [
+      {
+        "source_path": "package/LICENSE",
+        "file": "licenses/npm_materialize-css_1.0.0/LICENSE.txt",
+        "sha256": "e503e53d929397f69cb80fa1ef050a3d84fbee7c09e6b622c72c4c2c9216d8c7"
+      }
+    ]
+  },
+  {
+    "package": "cash-dom",
+    "version": "1.3.5",
+    "metadata": "https://registry.npmjs.org/cash-dom/1.3.5",
+    "source": "https://registry.npmjs.org/cash-dom/-/cash-dom-1.3.5.tgz",
+    "source_sha256": "ad31e2ee829d3d38c8a5a1e83d38908f5fcfd74aec8683068d602b01c891f7d8",
+    "integrity": "sha512-0ISx/gu3xPAqXM40yVmTzAFCfbo9zWnVXlNXlORnuY2GxRo2f0XChs7T8uBb6QJ4As+jmzTNR9REOh2Bs8Gk1w==",
+    "documents": [
+      {
+        "source_path": "package/LICENSE.md",
+        "file": "licenses/npm_cash-dom_1.3.5/LICENSE.md.txt",
+        "sha256": "6cb44fa635e58c65c39c255c279b9932cfba698776640fe919c3ac9f8a1d1795"
+      }
+    ]
+  },
+  {
+    "package": "animejs",
+    "version": "2.2.0",
+    "metadata": "https://registry.npmjs.org/animejs/2.2.0",
+    "source": "https://registry.npmjs.org/animejs/-/animejs-2.2.0.tgz",
+    "source_sha256": "b838d0c3d8a9d6dd8e3c8281ef6114a84128a567e92369bed4ce22b6395b057c",
+    "integrity": "sha512-suPqfRapTDhrfwxg1El8LlGz6qVGwoandR2uRQLQBxXavxkpIr9Uv2kNGrJIF7oa001jSxS5rRIXPHryKIshJg==",
+    "documents": [
+      {
+        "source_path": "package/LICENSE.md",
+        "file": "licenses/npm_animejs_2.2.0/LICENSE.md.txt",
+        "sha256": "0bda6cd181c145424f41bff72aaeef459a0910d5c0de44ffa3a3a11af6c71c1d"
+      }
+    ]
+  },
+  {
+    "package": "react",
+    "version": "19.3.1",
+    "metadata": "https://registry.npmjs.org/react/19.3.1",
+    "source": "https://registry.npmjs.org/react/-/react-19.3.1.tgz",
+    "source_sha256": "56936913918dcf1f7a6fe58784e79df54b18200a88655ce809cf5e9c4ef871aa",
+    "integrity": "sha512-QNhWdt7nrgVWWQG58QuGsAR3jv3Hbe4mb4vz7w2csnHavciZJgda1CPNaldF6eVxv90ud3jUXpKlHL69gO38yw==",
+    "documents": [
+      {
+        "source_path": "package/LICENSE",
+        "file": "licenses/npm_react_19.3.1/LICENSE.txt",
+        "sha256": "da6d3703ed11cbe42bd212c725957c98da23cbff1998c05fa4b3d976d1a58e93"
+      }
+    ]
+  },
+  {
+    "package": "react-dom",
+    "version": "19.3.1",
+    "metadata": "https://registry.npmjs.org/react-dom/19.3.1",
+    "source": "https://registry.npmjs.org/react-dom/-/react-dom-19.3.1.tgz",
+    "source_sha256": "8b49975821eec6311e00d2b3f4b8337923253c876517388a33f9839c61ab262e",
+    "integrity": "sha512-Y0bARz53lhEC1NMCASs0/j+faB/zqt3R8hpvg1e8+61ZVJ4UL0UdC4cBbXfZMcIuhrfgeILTLe+ZeBCavQPtKQ==",
+    "documents": [
+      {
+        "source_path": "package/LICENSE",
+        "file": "licenses/npm_react-dom_19.3.1/LICENSE.txt",
+        "sha256": "da6d3703ed11cbe42bd212c725957c98da23cbff1998c05fa4b3d976d1a58e93"
+      }
+    ]
+  }
+]
