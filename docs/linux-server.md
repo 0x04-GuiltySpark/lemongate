@@ -81,58 +81,36 @@ Setting only the admin key leaves Lemonade’s regular API unauthenticated. Omit
 
 ### 3. Keep the listener local and allow the proxy origin
 
-Stop the service before manually editing its active `config.json`, so a running daemon cannot overwrite your changes:
+Configure **native Lemonade**, using the exact hostname/IP addresses saved by LemonGate. Keep the two API keys in `/etc/lemond.keys.env`; put the origin list in Lemonade’s `config.json`.
+
+For an existing running container, run this as your normal Podman user to **print the JSON settings to merge**:
+
+```bash
+LEMONADE_ORIGINS=$(podman exec lemongate /usr/local/bin/lemongate origins) &&
+printf '{\n  "host": "127.0.0.1",\n  "port": 13305,\n  "allowed_origins": "%s"\n}\n' "$LEMONADE_ORIGINS"
+```
+
+On a first installation, use the same `Lemonade allowed_origins:` list printed by init before starting the container.
+
+The setting is **`"allowed_origins": "https://…,https://…"`**: one quoted comma-separated string. `LEMONADE_ALLOWED_ORIGINS=…` is environment-file syntax and must **not** be pasted into JSON. Use all saved addresses; avoid `*`.
+
+Stop Lemonade so it cannot overwrite the edit, then merge the printed fields into the existing file, keeping its other settings:
 
 ```bash
 sudo systemctl stop lemond
-# Use the directory identified in step 1; this is the current Debian/RPM path.
 sudoedit /var/lib/lemonade/config.json
 ```
 
-Merge settings into the existing JSON object, preserving other fields and file ownership. Keep `host` as `127.0.0.1` and `port` as 13305. **`allowed_origins` is one comma-separated string, not a JSON array.** Include every exact HTTPS address printed by LemonGate, including hostname, `.local`, `.home.arpa` and IP when configured.
-
-Setup prints a ready-to-copy `Lemonade allowed_origins:` value. For an existing container, read the complete saved list with:
-
-```bash
-podman exec lemongate /usr/local/bin/lemongate origins
-```
-
-If the container is stopped, use the same image version as your installation:
-
-```bash
-IMAGE=ghcr.io/0x04-guiltyspark/lemongate:v0.3.3
-podman run --rm -v lemongate-state:/state "$IMAGE" origins
-```
-
-Paste that output as the quoted `allowed_origins` value. This example generates the usual hostname aliases and optional default-interface IP before initial LemonGate setup; afterwards, use the saved list above as the authority:
-
-```bash
-SERVER_NAME=$(hostname -s)
-HTTPS_PORT=8443
-DEFAULT_IFACE=$(ip -4 route show default | awk '{print $5; exit}')
-SERVER_IP=
-if [ -n "$DEFAULT_IFACE" ]; then
-  SERVER_IP=$(ip -4 addr show dev "$DEFAULT_IFACE" | awk '/inet / {sub(/\/.*/, "", $2); print $2; exit}')
-fi
-ALLOWED_ORIGINS="https://${SERVER_NAME}:${HTTPS_PORT},https://${SERVER_NAME}.local:${HTTPS_PORT},https://${SERVER_NAME}.home.arpa:${HTTPS_PORT}"
-if [ -n "$SERVER_IP" ]; then
-  ALLOWED_ORIGINS="${ALLOWED_ORIGINS},https://${SERVER_IP}:${HTTPS_PORT}"
-fi
-printf '{\n  "host": "127.0.0.1",\n  "port": 13305,\n  "allowed_origins": "%s",\n  "broadcast": false\n}\n' "$ALLOWED_ORIGINS"
-```
-
-Use the same `HTTPS_PORT` as LemonGate. On multihomed hosts, compare this example with the actual init output; include custom aliases too. Avoid `*`. Lemonade v2026.50.10 [documents this string format](https://github.com/lemonade-sdk/lemonade/blob/v2026.50.10/docs/guide/configuration/README.md#allowed-origins). Its older `LEMONADE_ALLOWED_ORIGINS` environment variable is deprecated and can override the file at startup: remove that variable from the service environment/drop-ins when using JSON. Keep both API key variables configured.
-
-Disabling discovery broadcasts is optional. Keep the listener local; do not solve a connection problem by binding Lemonade to `0.0.0.0`. Runtime arguments in your installed unit can override JSON, so check them if these settings do not take effect.
+Use the active configuration path found in step 1 if yours differs. If `LEMONADE_ALLOWED_ORIGINS` is already in `/etc/lemond.keys.env` or a systemd override, remove that variable; keep `LEMONADE_API_KEY` and `LEMONADE_ADMIN_API_KEY`. The old origins variable is [deprecated and can override JSON at startup](https://github.com/lemonade-sdk/lemonade/blob/v2026.50.10/docs/guide/configuration/README.md#allowed-origins).
 
 ```bash
 sudo systemctl daemon-reload
-sudo systemctl restart lemond
+sudo systemctl start lemond
 systemctl --no-pager status lemond
 sudo ss -ltnp
 ```
 
-Check that Lemonade and its backend/control ports listen only on loopback. Some versions report a separate WebSocket port such as 9000: verify its actual bind address, especially if the log reports a bind warning. LemonGate proxies WebSocket upgrades on the main upstream HTTP connection; do not open port 9000 to the LAN. Permit only LemonGate’s HTTPS port (8443 in these examples) through the server firewall for the intended LAN clients.
+Keep native Lemonade and backend/control listeners on loopback, including any separate WebSocket listener. Open only LemonGate’s HTTPS port to the LAN ([firewall guidance](troubleshooting.md#open-the-https-port)). Refresh the browser after Lemonade’s HTTP listener is ready. Repeat this step whenever you change LemonGate’s addresses or port.
 
 ### 4. Verify authentication before starting LemonGate
 

@@ -75,7 +75,7 @@ The [fresh-install example](install.md#2-run-interactive-setup) includes the `.l
 ```bash
 SERVER_NAME=$(hostname -s)
 HTTPS_PORT=8443
-IMAGE=ghcr.io/0x04-guiltyspark/lemongate:v0.3.3
+IMAGE=ghcr.io/0x04-guiltyspark/lemongate:v0.3.4
 DEFAULT_IFACE=$(ip -4 route show default | awk '{print $5; exit}')
 SERVER_IP=
 if [ -n "$DEFAULT_IFACE" ]; then

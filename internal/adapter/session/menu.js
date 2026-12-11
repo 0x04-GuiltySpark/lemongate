@@ -28,7 +28,14 @@
   panel.setAttribute('aria-hidden', 'true');
   const logout = document.createElement('a');
   logout.href = '/auth/logout';
-  logout.textContent = 'Log out of LemonGate';
+  const logoutIcon = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  logoutIcon.setAttribute('viewBox', '0 0 24 24');
+  logoutIcon.setAttribute('aria-hidden', 'true');
+  logoutIcon.classList.add('logout-icon');
+  const logoutPath = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+  logoutPath.setAttribute('d', 'M9 4H5a1 1 0 0 0-1 1v14a1 1 0 0 0 1 1h4 M14 8l4 4-4 4 M8 12h10');
+  logoutIcon.append(logoutPath);
+  logout.append(logoutIcon, document.createTextNode('Log out of LemonGate'));
   panel.append(logout);
   shell.append(button, panel);
   root.append(style, shell);
@@ -41,17 +48,46 @@
     panel.classList.toggle('open', open);
     button.setAttribute('aria-expanded', String(open));
   };
-  button.addEventListener('click', () => show(!isOpen()));
+  let hovered = false;
+  let pinned = false;
+  let leaveTimer;
+  shell.addEventListener('pointerenter', (event) => {
+    clearTimeout(leaveTimer);
+    if (event.pointerType === 'touch') return;
+    hovered = true;
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches || button.getBoundingClientRect().width >= 56) show(true);
+  });
+  button.addEventListener('transitionend', (event) => {
+    if (event.propertyName === 'width' && hovered) show(true);
+  });
+  shell.addEventListener('pointerleave', () => {
+    hovered = false;
+    // Allow pointer travel from the leaf into the wider dropdown.
+    leaveTimer = setTimeout(() => {
+      if (!hovered && !pinned && !root.activeElement) show(false);
+    }, 150);
+  });
+  button.addEventListener('click', () => {
+    pinned = !pinned;
+    show(pinned);
+  });
   shell.addEventListener('focusout', (event) => {
-    if (!root.contains(event.relatedTarget)) show(false);
+    if (!root.contains(event.relatedTarget)) {
+      pinned = false;
+      show(false);
+    }
   });
   document.addEventListener('pointerdown', (event) => {
-    if (!event.composedPath().includes(host)) show(false);
+    if (!event.composedPath().includes(host)) {
+      pinned = false;
+      show(false);
+    }
   });
   root.addEventListener('keydown', (event) => {
     if (event.key === 'Escape' && isOpen()) {
       event.preventDefault();
       button.focus();
+      pinned = false;
       show(false);
     }
   });

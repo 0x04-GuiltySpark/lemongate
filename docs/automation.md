@@ -12,7 +12,7 @@ Create the files through your secret manager or a private editor. Use directory 
 ```bash
 SERVER_NAME=$(hostname -s)
 HTTPS_PORT=8443
-IMAGE=ghcr.io/0x04-guiltyspark/lemongate:v0.3.3
+IMAGE=ghcr.io/0x04-guiltyspark/lemongate:v0.3.4
 podman volume create lemongate-state
 podman run --rm --network host --hostname "$SERVER_NAME" \
   -v lemongate-state:/state -v "$PWD/secrets:/secrets:ro,Z" \

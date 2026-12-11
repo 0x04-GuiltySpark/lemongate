@@ -43,7 +43,7 @@ Follow [upgrade and recovery](docs/upgrades.md) for backup, container replacemen
 ```bash
 go test -race ./...
 go vet ./...
-scripts/release-build.sh v0.3.3
+scripts/release-build.sh v0.3.4
 ```
 
 LemonGate’s Go components use the standard library. Releases include pinned AuthCrunch and third-party licences; no model weights are bundled. LemonGate is MIT licensed.
