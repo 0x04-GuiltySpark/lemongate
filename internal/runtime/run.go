@@ -57,6 +57,9 @@ func Run(ctx context.Context, state, authcrunch, adapter string) error {
 			return err
 		}
 	}
+	if err = writePortalFiles(state, c.Username); err != nil {
+		return err
+	}
 	content, err := Caddyfile(state, c, signing)
 	if err != nil {
 		return err

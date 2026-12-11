@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"strings"
 	"syscall"
 
 	app "github.com/0x04-GuiltySpark/lemongate/internal/runtime"
@@ -24,7 +25,7 @@ func main() {
 }
 func run(args []string) error {
 	if len(args) == 0 {
-		return fmt.Errorf("usage: lemongate init|configure|run|export-ca|version")
+		return fmt.Errorf("usage: lemongate init|configure|origins|run|export-ca|version")
 	}
 	if args[0] == "version" {
 		fmt.Println(version)
@@ -118,6 +119,7 @@ func run(args []string) error {
 		for _, value := range c.Origins() {
 			fmt.Println("HTTPS address:", value)
 		}
+		fmt.Println("Lemonade allowed_origins:", strings.Join(c.Origins(), ","))
 		return nil
 	case "configure":
 		auto := fs.Bool("auto", false, "discover hostname and optional default-interface IPv4, replacing origins")
@@ -168,6 +170,17 @@ func run(args []string) error {
 		for _, value := range updated.Origins() {
 			fmt.Println("HTTPS address:", value)
 		}
+		fmt.Println("Lemonade allowed_origins:", strings.Join(updated.Origins(), ","))
+		return nil
+	case "origins":
+		if err := fs.Parse(args[1:]); err != nil {
+			return err
+		}
+		c, err := app.Load(*state)
+		if err != nil {
+			return err
+		}
+		fmt.Println(strings.Join(c.Origins(), ","))
 		return nil
 	case "export-ca":
 		if err := fs.Parse(args[1:]); err != nil {

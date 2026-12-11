@@ -15,7 +15,7 @@ Optionally [install Avahi](networking.md#install-avahi-on-the-server) for `.loca
 ```bash
 SERVER_NAME=$(hostname -s)
 HTTPS_PORT=8443
-IMAGE=ghcr.io/0x04-guiltyspark/lemongate:v0.3.1
+IMAGE=ghcr.io/0x04-guiltyspark/lemongate:v0.3.2
 ```
 
 Change `HTTPS_PORT` before continuing to use another unprivileged port, such as 9443.
@@ -45,7 +45,7 @@ Init prints the saved HTTPS URLs: the server name, optional default-interface IP
 
 ## 3. Allow the addresses in Lemonade
 
-Add the printed URLs to native Lemonade’s `allowed_origins`, then restart its service ([JSON configuration](linux-server.md#3-keep-the-listener-local-and-allow-the-proxy-origin)).
+Copy the complete `Lemonade allowed_origins:` value printed by setup into native Lemonade’s `config.json` as a **quoted comma-separated string**, then restart its service ([JSON configuration](linux-server.md#3-keep-the-listener-local-and-allow-the-proxy-origin)).
 
 Permit the selected HTTPS TCP port through the LAN firewall. Keep native/backend ports on loopback. Avahi resolves `.local`; `.home.arpa` requires LAN DNS or hosts entries. See [networking](networking.md).
 
@@ -74,7 +74,7 @@ Use the same user and Podman engine throughout. `docker logs` cannot inspect thi
 
 ## 5. Trust and connect
 
-[Export and trust the public CA](trust.md#first-laptop), then open a printed HTTPS URL. At the portal’s **Username or email** prompt, enter **`admin`**, then your chosen browser password. Setup creates this default account; your Linux username and native API keys are not browser login credentials. If you used `--username`, enter the username printed by setup instead.
+[Export and trust the public CA](trust.md#first-laptop), then open a printed HTTPS URL and enter your chosen **LemonGate browser password**. The local account is selected automatically; no username entry is needed. Your Linux password and native API keys are separate credentials. If external sign-in is configured, choose **Use password** or the provider button.
 
 Use **Connect a harness** for the API URL and CA instructions. Supply regular `LEMONADE_API_KEY` to the harness. [Harness setup](trust.md#connect-a-harness).
 

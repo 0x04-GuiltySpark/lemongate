@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="{{ .LanguageCode }}" dir="{{ .Direction }}" class="h-full">
+  <head>
+    <title>{{ .MetaTitle }} - {{ .PageTitle }}</title>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="description" content="{{ .MetaDescription }}" />
+    <link rel="icon" href="{{ pathjoin .ActionEndpoint "/assets/images/lemongate.png" }}" type="image/png" />
+    <link rel="stylesheet" href="{{ pathjoin .ActionEndpoint "/assets/css/login.css" }}" />
+    <link rel="stylesheet" href="{{ pathjoin .ActionEndpoint "/assets/css/basic.css" }}" />
+    <link rel="stylesheet" href="{{ pathjoin .ActionEndpoint "/assets/css/custom.css" }}" />
+  </head>
+  <body class="basic-theme h-full">
+    <main class="app-page" aria-label="LemonGate sign in">
+      <div class="app-content">
+        <div class="app-container">
+          <div class="logo-box">
+            <img class="logo-img" src="{{ .LogoURL }}" alt="{{ .LogoDescription }}" />
+          </div>
+          {{ if eq .Data.login_options.form_required "yes" }}
+          <form action="{{ pathjoin .ActionEndpoint "/login" }}{{ if .Data.login_fresh }}?fresh=1{{ with .Data.login_return_url }}&redirect_url={{ . }}{{ end }}{{ else }}{{ with .Data.login_return_url }}?redirect_url={{ . }}{{ end }}{{ end }}" method="POST" {{ if eq (len .Data.login_options.authenticators) 1 }}data-local-auto{{ end }}>
+            <input type="hidden" name="username" value="@@LOCAL_USERNAME@@" autocomplete="username" />
+            <input type="hidden" name="realm" value="local" />
+            {{ if eq (len .Data.login_options.authenticators) 1 }}
+            <noscript><button type="submit" class="app-btn-pri">Continue to password</button></noscript>
+            {{ else }}
+            <button type="submit" class="app-btn-pri">Use password</button>
+            {{ end }}
+          </form>
+          {{ end }}
+          {{ if eq .Data.login_options.authenticators_required "yes" }}
+          <div id="authenticators" class="flex flex-col gap-2">
+            {{ range .Data.login_options.authenticators }}
+            {{ if .endpoint }}
+            <a class="app-btn-sec" href="{{ .endpoint }}{{ if eq .login_return_url_enabled "yes" }}{{ with $.Data.login_return_url }}?redirect_url={{ . }}{{ end }}{{ end }}">{{ .text }}</a>
+            {{ end }}
+            {{ end }}
+          </div>
+          {{ end }}
+        </div>
+      </div>
+    </main>
+    <script src="{{ pathjoin .ActionEndpoint "/assets/js/custom.js" }}"></script>
+  </body>
+</html>

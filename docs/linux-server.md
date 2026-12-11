@@ -89,7 +89,22 @@ sudo systemctl stop lemond
 sudoedit /var/lib/lemonade/config.json
 ```
 
-Merge settings into the existing JSON object, preserving other fields and file ownership. Keep `host` as `127.0.0.1`, `port` as 13305, and use the exact HTTPS addresses printed by LemonGate’s init for `allowed_origins`. This host-side example prints a matching JSON fragment using the hostname and optional default-interface IPv4; use the same `HTTPS_PORT` as LemonGate:
+Merge settings into the existing JSON object, preserving other fields and file ownership. Keep `host` as `127.0.0.1` and `port` as 13305. **`allowed_origins` is one comma-separated string, not a JSON array.** Include every exact HTTPS address printed by LemonGate, including hostname, `.local`, `.home.arpa` and IP when configured.
+
+Setup prints a ready-to-copy `Lemonade allowed_origins:` value. For an existing container, read the complete saved list with:
+
+```bash
+podman exec lemongate /usr/local/bin/lemongate origins
+```
+
+If the container is stopped, use the same image version as your installation:
+
+```bash
+IMAGE=ghcr.io/0x04-guiltyspark/lemongate:v0.3.2
+podman run --rm -v lemongate-state:/state "$IMAGE" origins
+```
+
+Paste that output as the quoted `allowed_origins` value. This example generates the usual hostname aliases and optional default-interface IP before initial LemonGate setup; afterwards, use the saved list above as the authority:
 
 ```bash
 SERVER_NAME=$(hostname -s)
@@ -99,15 +114,14 @@ SERVER_IP=
 if [ -n "$DEFAULT_IFACE" ]; then
   SERVER_IP=$(ip -4 addr show dev "$DEFAULT_IFACE" | awk '/inet / {sub(/\/.*/, "", $2); print $2; exit}')
 fi
-printf '{\n  "host": "127.0.0.1",\n  "port": 13305,\n  "allowed_origins": ["https://%s:%s"' "$SERVER_NAME" "$HTTPS_PORT"
-printf ', "https://%s.local:%s", "https://%s.home.arpa:%s"' "$SERVER_NAME" "$HTTPS_PORT" "$SERVER_NAME" "$HTTPS_PORT"
+ALLOWED_ORIGINS="https://${SERVER_NAME}:${HTTPS_PORT},https://${SERVER_NAME}.local:${HTTPS_PORT},https://${SERVER_NAME}.home.arpa:${HTTPS_PORT}"
 if [ -n "$SERVER_IP" ]; then
-  printf ', "https://%s:%s"' "$SERVER_IP" "$HTTPS_PORT"
+  ALLOWED_ORIGINS="${ALLOWED_ORIGINS},https://${SERVER_IP}:${HTTPS_PORT}"
 fi
-printf '],\n  "broadcast": false\n}\n'
+printf '{\n  "host": "127.0.0.1",\n  "port": 13305,\n  "allowed_origins": "%s",\n  "broadcast": false\n}\n' "$ALLOWED_ORIGINS"
 ```
 
-Copy the generated values into the active file. On hosts with multiple default routes, LemonGate selects the active route with the lowest metric; use the init output as the authority if that differs from this shell example. With no default IPv4, omit the IP origin. Custom DNS names or extra aliases must also appear in this list.
+Use the same `HTTPS_PORT` as LemonGate. On multihomed hosts, compare this example with the actual init output; include custom aliases too. Avoid `*`. Lemonade v2026.50.10 [documents this string format](https://github.com/lemonade-sdk/lemonade/blob/v2026.50.10/docs/guide/configuration/README.md#allowed-origins). Its older `LEMONADE_ALLOWED_ORIGINS` environment variable is deprecated and can override the file at startup: remove that variable from the service environment/drop-ins when using JSON. Keep both API key variables configured.
 
 Disabling discovery broadcasts is optional. Keep the listener local; do not solve a connection problem by binding Lemonade to `0.0.0.0`. Runtime arguments in your installed unit can override JSON, so check them if these settings do not take effect.
 

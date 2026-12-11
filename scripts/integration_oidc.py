@@ -126,7 +126,7 @@ def main():
 
                     while True:
                         try:
-                            status, _ = get("/auth/")
+                            status, login_page = get("/auth/")
                             if status == 200:
                                 break
                         except (OSError, urllib.error.URLError):
@@ -134,6 +134,11 @@ def main():
                         assert process.poll() is None, "gateway exited"
                         assert time.monotonic() < deadline, "gateway startup timed out"
                         time.sleep(0.05)
+                    assert b"data-local-auto" not in login_page, (
+                        "local auto-selection hid the external provider"
+                    )
+                    assert b'href="oauth2/external?' in login_page
+                    assert b"Use password" in login_page
                     status, _response_body = get("/auth/oauth2/external")
                     token = next(
                         cookie.value

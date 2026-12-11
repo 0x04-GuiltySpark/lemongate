@@ -73,6 +73,16 @@ func Caddyfile(state string, c Config, signing string) (string, error) {
    cookie insecure disabled
    cookie guess domain disabled
    ui {
+    meta title "LemonGate"
+    meta description "Sign in to manage Lemonade securely."
+    logo url /assets/images/lemongate.png
+    logo description "LemonGate"
+    static_asset assets/images/lemongate.png image/png %s
+    custom css path %s
+    custom js path %s
+    template login %s
+    template sandbox %s
+    template portal %s
     links {
      "Open Lemonade" "/" icon "las la-lemon"
     }
@@ -250,7 +260,11 @@ func Caddyfile(state string, c Config, signing string) (string, error) {
 			fmt.Fprintf(&sites, "https://:%s {\n tls internal%s\n respond \"Unknown host\" 421\n}\n", port, bindFor(port))
 		}
 	}
-	global := fmt.Sprintf(template, q(filepath.Join(state, "auth-runtime")), q(filepath.Join(state, "users.json")), staticUser, federation, q(signing), enabled, transforms, policies.String())
+	global := fmt.Sprintf(template, q(filepath.Join(state, "auth-runtime")), q(filepath.Join(state, "users.json")), staticUser, federation, q(signing), enabled,
+		q(filepath.Join(state, "ui", "lemongate.png")), q(filepath.Join(state, "ui", "lemongate.css")),
+		q(filepath.Join(state, "ui", "lemongate.js")),
+		q(filepath.Join(state, "ui", "login.template")), q(filepath.Join(state, "ui", "sandbox.template")), q(filepath.Join(state, "ui", "portal.template")),
+		transforms, policies.String())
 	return global + sites.String(), nil
 }
 

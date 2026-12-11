@@ -80,6 +80,8 @@ def main():
                 str(state),
                 "--origin",
                 origin,
+                "--username",
+                "gate-owner",
                 "--upstream",
                 f"http://127.0.0.1:{backend.server_port}",
                 "--admin-key-file",
@@ -151,9 +153,45 @@ def main():
                 assert (
                     status == 401 and headers.get_content_type() == "application/json"
                 ), (status, headers.get_content_type())
-                _, body, _ = request(
-                    "/auth/login", {"username": "admin", "realm": "local"}
+                status, body, _ = request("/auth/login")
+                assert status == 200 and b"<title>LemonGate -" in body
+                assert b'type="hidden" name="username" value="gate-owner"' in body
+                assert b"data-local-auto" in body
+                assert b"<h1" not in body and b"<h2" not in body
+                for unused in (
+                    b"show-qrcode",
+                    b"/qrcode/",
+                    b"/register/",
+                    b"/forgot/",
+                    b"/help/",
+                ):
+                    assert unused not in body, "unsupported login navigation rendered"
+                logo_path = (
+                    re.search(rb'<img[^>]+src="([^"]+)"', body).group(1).decode()
                 )
+                assert logo_path == "/auth/assets/images/lemongate.png"
+                status, logo, headers = request(logo_path)
+                assert status == 200 and logo.startswith(b"\x89PNG\r\n\x1a\n")
+                assert headers.get_content_type() == "image/png"
+                status, css, headers = request("/auth/assets/css/custom.css")
+                assert status == 200 and b"--brand-primary: #ffe047" in css
+                assert headers.get_content_type() == "text/css"
+                assert (
+                    subprocess.check_output(
+                        [binaries[0], "origins", "--state", str(state)]
+                    )
+                    .decode()
+                    .strip()
+                    == origin
+                )
+                _, body, _ = request(
+                    "/auth/login", {"username": "gate-owner", "realm": "local"}
+                )
+                assert b"<title>LemonGate -" in body
+                assert b"<h1" not in body and b"<h2" not in body
+                assert len(re.findall(rb"<button\b", body)) == 1
+                assert b'type="submit"' in body
+                assert b'type="reset"' not in body and b'type="text"' not in body
                 sandbox = (
                     re.search(rb'name="sandbox_id"[^>]*value="([^"]+)"', body)
                     .group(1)
@@ -217,6 +255,10 @@ def main():
                     "/auth/operator/",
                     "/auth/documents/",
                     "/auth/api/users",
+                    "/auth/register/local",
+                    "/auth/forgot/local",
+                    "/auth/help/local",
+                    "/auth/qrcode/login.png",
                 ):
                     assert request(path)[0] == 403, (
                         "unneeded portal application exposed"

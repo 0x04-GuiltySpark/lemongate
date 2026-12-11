@@ -1,0 +1,38 @@
+/* Lemonade's warm dark surfaces and lemon-yellow actions. */
+:root {
+  --brand-page: #0f0f0c;
+  --brand-surface: #1c1b15;
+  --brand-soft: #29271e;
+  --brand-ink: #f5f3e8;
+  --brand-muted: #c5c0ac;
+  --brand-primary: #ffe047;
+  --brand-on-primary: #19170b;
+  --brand-primary-hover: #ffeb80;
+  --brand-border: #403d30;
+  --brand-control-border: #8c8468;
+  --brand-focus: #ffe047;
+  --brand-page-image: none;
+  --brand-banner-image: none;
+  --brand-shadow: none;
+  --brand-radius: 16px;
+  --brand-logo-size: 88px;
+}
+body.basic-theme {
+  color-scheme: dark;
+  font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+}
+.basic-theme .app-content { max-width: 480px; }
+.basic-theme .brand-banner { display: none; }
+.basic-theme .logo-col-box { flex-direction: column; text-align: center; gap: 0; }
+.basic-theme .app-login-btn-box > :first-child { background: var(--brand-soft); color: var(--brand-primary); }
+.basic-theme :is(a, button, input, select):focus-visible {
+  outline: 3px solid var(--brand-focus);
+  outline-offset: 3px;
+}
+@media (max-width: 480px) {
+  .basic-theme .app-page { padding: 24px 16px; }
+  .basic-theme .app-container { --card-padding: 24px; }
+}
+
+.basic-theme .logo-box { margin-bottom: 24px; }
+.basic-theme form > .app-btn-pri { width: 100%; margin: 24px 0 12px; }

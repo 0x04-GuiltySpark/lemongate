@@ -13,7 +13,7 @@ podman logs --tail 100 lemongate
 | --- | --- |
 | Docker socket permission error | Use `podman logs`; Docker is a separate engine. |
 | Container exits | Read its logs before deleting state or running init again. |
-| Login fails | Use user `admin` and your chosen LemonGate browser password. |
+| Login fails | Use your chosen LemonGate browser password; the local account is selected automatically. |
 | Login works, Lemonade administration fails | Enter the exact native `LEMONADE_ADMIN_API_KEY` through interactive setup; allow the exact HTTPS URL in native `allowed_origins`. |
 | Backend containers missing from your `podman ps` | Native Lemonade runs them as its service account. |
 
@@ -94,7 +94,7 @@ After changing rules, repeat ping **from the laptop**. If it still times out, ch
 
 ## Username or email at login
 
-Enter **`admin`** by default, then the separate browser password chosen in setup. AuthCrunch uses a generic username/email form; LemonGate creates the default account for you. No email configuration is required. A custom `--username` is printed during setup; use that instead when configured.
+v0.3.2 selects the configured local account automatically and asks only for the browser password. Earlier releases use username `admin` by default, or the custom `--username` printed by setup. No email setup is required. This account is separate from your Linux login and native API keys.
 
 ## Startup messages
 
@@ -107,3 +107,11 @@ Enter **`admin`** by default, then the separate browser password chosen in setup
 | Native curl connection refused / `000` just after restart | [Wait for Lemonade’s HTTP listener](linux-server.md#4-verify-authentication-before-starting-lemongate), then retry. |
 
 Starting processes is only the first check: verify browser administration, a valid harness request, missing/wrong-key rejection and the actual GPU/backend workflow.
+
+## Lemonade rejects the browser origin
+
+Allow **all** saved HTTPS addresses in native Lemonade’s `allowed_origins`, as one comma-separated JSON string. A JSON array is incorrect; older versions of this guide showed one. Run `podman exec lemongate /usr/local/bin/lemongate origins` to read the exact list, then follow [native configuration](linux-server.md#3-keep-the-listener-local-and-allow-the-proxy-origin) and restart `lemond`. Remove any deprecated `LEMONADE_ALLOWED_ORIGINS` service environment override that shadows the file. Keep both API keys and the loopback listener.
+
+## “Portal application not enabled” or a broken login QR image
+
+Older releases displayed stock AuthCrunch links for account registration, recovery, support and a QR code containing the login URL. LemonGate deliberately blocks these unused routes; this message does not mean Lemonade is disabled. Upgrade to v0.3.2 or later for the branded login without those controls, then refresh the page. Enter the chosen browser password; open `/` to manage Lemonade.

@@ -232,6 +232,7 @@ func setupInteractive(ctx context.Context, state string, requested app.Config, p
 		return err
 	}
 	fmt.Fprintf(out, "Browser login username: %s\n", c.Username)
+	fmt.Fprintf(out, "Lemonade allowed_origins: %s\n", strings.Join(c.Origins(), ","))
 	fmt.Fprintln(out, "Saved LemonGate configuration. Existing users and CA are preserved. Restart LemonGate and match native Lemonade's allowed_origins to these addresses.")
 	return nil
 }
