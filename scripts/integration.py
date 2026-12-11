@@ -24,6 +24,7 @@ import urllib.request
 from pathlib import Path
 
 from integration_aliases import check_aliases
+from integration_setup import check_setup
 
 
 def free_port():
@@ -265,6 +266,7 @@ def main():
             ), "secret appeared in runtime logs"
 
     check_aliases(binaries)
+    check_setup(binaries)
 
 
 if __name__ == "__main__":

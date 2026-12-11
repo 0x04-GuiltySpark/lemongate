@@ -6,17 +6,15 @@ Download the matching archive and `SHA256SUMS` from the same [release](https://g
 
 ```bash
 sha256sum --ignore-missing --check SHA256SUMS
-tar -xzf lemongate_0.2.0_linux_amd64.tar.gz
-cd lemongate_0.2.0_linux_amd64
+tar -xzf lemongate_0.3.0_linux_amd64.tar.gz
+cd lemongate_0.3.0_linux_amd64
 ```
 
-Keep the three executables together. Create the [private secret files](install.md#2-create-secret-files), then initialise and run as an unprivileged account:
+Keep the three executables together. Run interactive setup in your terminal, then start as the same unprivileged account:
 
 ```bash
 HTTPS_PORT=8443
-bin/lemongate init --state ./state --port "$HTTPS_PORT" \
-  --admin-key-file /absolute/path/to/lemonade-admin-key \
-  --password-file /absolute/path/to/portal-password
+bin/lemongate init --state ./state --port "$HTTPS_PORT"
 bin/lemongate run --state ./state \
   --authcrunch "$PWD/bin/authcrunch" \
   --adapter "$PWD/bin/lemongate-adapter"
@@ -26,9 +24,14 @@ Use your preferred service supervisor for a persistent native installation. Neve
 
 ## Compose
 
-The checked-in `compose.yml` is a single-service example for native Linux. Adjust the public hostname during the one-time initialisation in the [installation guide](install.md) before starting:
+The checked-in `compose.yml` is a single-service example for native Linux. Set the server hostname, run interactive setup into the same Compose volume, then start:
 
 ```bash
+export SERVER_NAME=$(hostname -s)
+HTTPS_PORT=8443
+docker compose run --rm lemongate init --port "$HTTPS_PORT" \
+  --alias "https://${SERVER_NAME}.local:${HTTPS_PORT}" \
+  --alias "https://${SERVER_NAME}.home.arpa:${HTTPS_PORT}"
 docker compose up -d
 docker compose logs --tail 50
 ```
@@ -37,34 +40,32 @@ Host networking means `ports:` mappings do not apply. Permit the selected HTTPS 
 
 ## Rootful Docker
 
-Run with your host UID and a dedicated state directory so the service can read your private secret files without running as container root:
+Run with your host UID and a dedicated state directory for private state without running as container root:
 
 ```bash
 SERVER_NAME=$(hostname -s)
 HTTPS_PORT=8443
 mkdir -p state
 chmod 700 state
-docker run --rm --network host --hostname "$SERVER_NAME" --user "$(id -u):$(id -g)" \
-  -v "$PWD/state:/state" -v "$PWD/secrets:/secrets:ro" \
-  ghcr.io/0x04-guiltyspark/lemongate:v0.2.0 init --port "$HTTPS_PORT" \
-  --admin-key-file /secrets/lemonade-admin-key \
-  --password-file /secrets/portal-password
+docker run --rm -it --network host --hostname "$SERVER_NAME" --user "$(id -u):$(id -g)" \
+  -v "$PWD/state:/state" \
+  ghcr.io/0x04-guiltyspark/lemongate:v0.3.0 init --port "$HTTPS_PORT"
 docker run -d --name lemongate --restart unless-stopped --network host \
   --user "$(id -u):$(id -g)" \
-  -v "$PWD/state:/state" -v "$PWD/secrets:/secrets:ro" \
-  ghcr.io/0x04-guiltyspark/lemongate:v0.2.0 run
+  -v "$PWD/state:/state" \
+  ghcr.io/0x04-guiltyspark/lemongate:v0.3.0 run
 ```
 
 Add the appropriate SELinux label on Fedora. Keep state and secrets private; do not make them world-readable to solve ownership errors.
 
 ## Change hostname, IP or port
 
-Upgrade the running installation to v0.2.0 or later first, then [back up state](upgrades.md#1-back-up). Initialisation discovers addresses once and saves them; ordinary restarts do not silently add new interfaces or DHCP addresses. To refresh discovery or change the port while retaining users and CA:
+Upgrade the running installation to v0.3.0 or later first, then [back up state](upgrades.md#1-back-up). Initialisation discovers addresses once and saves them; ordinary restarts do not silently add new interfaces or DHCP addresses. To refresh discovery or change the port while retaining users and CA:
 
 ```bash
 SERVER_NAME=$(hostname -s)
 HTTPS_PORT=9443
-IMAGE=ghcr.io/0x04-guiltyspark/lemongate:v0.2.0
+IMAGE=ghcr.io/0x04-guiltyspark/lemongate:v0.3.0
 podman stop lemongate &&
   podman run --rm --network host --hostname "$SERVER_NAME" \
     -v lemongate-state:/state \
@@ -73,7 +74,7 @@ podman stop lemongate &&
 
 `--auto` replaces all saved aliases with the discovered short hostname and optional IP. To retain `.local`, `.home.arpa` or other custom names, use [explicit name reconfiguration](networking.md#add-names-to-an-existing-installation) instead.
 
-`configure` refuses to write while LemonGate owns the runtime lock. Update native Lemonade’s `allowed_origins` and restart its service to match the new addresses, adjust the firewall and harness URLs, then run `podman start lemongate`. The existing container must already use the upgraded image. Validation and lock failures leave the previous configuration intact; inspect any reported I/O failure before restarting. Do not run `init` again.
+`configure` refuses to write while LemonGate owns the runtime lock. Update native Lemonade’s `allowed_origins` and restart its service to match the new addresses, adjust the firewall and harness URLs, then run `podman start lemongate`. The existing container must already use the upgraded image. Validation and lock failures leave the previous configuration intact; inspect any reported I/O failure before restarting. Use interactive `init` instead when changing credentials; it preserves existing identity state.
 
 For explicit addresses, use `--origin` and repeatable `--alias` instead of `--auto`. The port in each URL controls its listener; aliases may share a port or use different ports. This example derives a custom DNS name from the server hostname and uses a deliberate LAN IP override:
 
@@ -141,7 +142,7 @@ Releases also include a checksummed Linux amd64 container archive. This works if
 ```bash
 # Download the release image archive and SHA256SUMS first.
 sha256sum --ignore-missing --check SHA256SUMS
-podman load -i lemongate_0.2.0_linux_amd64_image.tar.gz
+podman load -i lemongate_0.3.0_linux_amd64_image.tar.gz
 ```
 
 Then follow the [normal installation commands](install.md). The archive contains the same versioned image, not a separate installation method.
@@ -152,11 +153,11 @@ Then follow the [normal installation commands](install.md). The archive contains
 - Put only the regular key in the harness's secret/environment configuration. LemonGate forwards it for Lemonade to validate and never substitutes an administrator credential.
 - A native regular key may have broader privileges inside Lemonade. LemonGate's method/path policy narrows remote machine access to inference/discovery; explicit management and MCP remain browser-only.
 - Rotate the regular key in Lemonade and update harnesses. Do not assume Lemonade supplies independent per-device keys.
-- Rotate the server-side admin key and restart the proxy using the new secret file. Follow the release's session-expiry/logout contract; access JWTs last at most five minutes; deleting browser cookies on logout does not revoke a copied token before its expiry. Established WebSockets are not retroactively revoked by cookie deletion; close them when ending an admin session.
+- Rotate the server-side admin key in native Lemonade, then rerun interactive setup with that exact value and restart the proxy. Browser password updates also take effect on the next start. Follow the release's session-expiry/logout contract; access JWTs last at most five minutes; deleting browser cookies on logout does not revoke a copied token before its expiry. Established WebSockets are not retroactively revoked by cookie deletion; close them when ending an admin session.
 
 ## Back up and upgrade
 
-Follow [upgrade and recovery](upgrades.md) for backup, replacement and rollback commands. Keep the state and secrets; do not reinitialise them.
+Follow [upgrade and recovery](upgrades.md) for backup, replacement and rollback commands. Keep the state and any external secrets; interactive setup can safely update the stopped installation.
 
 ## Compatibility limits
 

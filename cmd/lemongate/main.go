@@ -5,6 +5,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -34,6 +35,13 @@ func run(args []string) error {
 	switch args[0] {
 	case "init":
 		c := app.Config{}
+		interactive := fs.Bool("interactive", false, "prompt for settings and credentials on a terminal")
+		clearAliases := fs.Bool("clear-aliases", false, "clear saved aliases in interactive setup")
+		executable, err := os.Executable()
+		if err != nil {
+			return err
+		}
+		authcrunch := fs.String("authcrunch", filepath.Join(filepath.Dir(executable), "authcrunch"), "bundled AuthCrunch executable for password hashing")
 		port := fs.Int("port", 8443, "public HTTPS port when --origin is omitted")
 		fs.StringVar(&c.Origin, "origin", "", "primary public HTTPS origin, including the listen port")
 		fs.Var((*originsFlag)(&c.Aliases), "alias", "additional public HTTPS origin (repeatable)")
@@ -44,6 +52,41 @@ func run(args []string) error {
 		fs.StringVar(&c.TLS, "tls", "internal", "internal, acme or external")
 		if err := fs.Parse(args[1:]); err != nil {
 			return err
+		}
+		provided := make(map[string]bool)
+		fs.Visit(func(f *flag.Flag) { provided[f.Name] = true })
+		if provided["origin"] && provided["port"] {
+			return errors.New("use --port with automatic discovery, or include the port in --origin")
+		}
+		if *clearAliases && len(c.Aliases) > 0 {
+			return errors.New("use --alias or --clear-aliases, not both")
+		}
+		filesMissing := c.AdminKeyFile == "" && c.PasswordFile == ""
+		terminal := isTerminal(os.Stdin)
+		if *interactive || (filesMissing && terminal) {
+			if !terminal {
+				return errors.New("interactive setup requires a terminal; use podman run --rm -it")
+			}
+			if !filesMissing {
+				return errors.New("interactive setup manages credentials in state; omit --admin-key-file and --password-file")
+			}
+			abs, err := filepath.Abs(*state)
+			if err != nil {
+				return err
+			}
+			ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM, syscall.SIGHUP, syscall.SIGQUIT, syscall.SIGTSTP)
+			defer stop()
+			err = setupInteractive(ctx, abs, c, *port, provided, *clearAliases, *authcrunch, &terminalPrompter{input: os.Stdin, output: os.Stdout}, os.Stdout)
+			if errors.Is(err, io.EOF) {
+				return errors.New("setup input ended; configuration was not saved")
+			}
+			return err
+		}
+		if c.AdminKeyFile == "" || c.PasswordFile == "" {
+			return errors.New("provide both --admin-key-file and --password-file for automation, or use podman run --rm -it for interactive setup")
+		}
+		if *clearAliases {
+			return errors.New("--clear-aliases requires interactive setup or the configure command")
 		}
 		if c.Origin == "" {
 			primary, aliases, err := app.DiscoverOrigins(*port)

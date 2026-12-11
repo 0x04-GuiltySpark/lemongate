@@ -1,9 +1,11 @@
 package runtime
 
 import (
+	"encoding/json"
 	"fmt"
 	"net"
 	"net/url"
+	"os"
 	"path/filepath"
 	"regexp"
 	"sort"
@@ -24,6 +26,10 @@ func Caddyfile(state string, c Config, signing string) (string, error) {
 		return "", fmt.Errorf("invalid signing key")
 	}
 	socket, _ := Paths(state)
+	staticUser, err := configuredBrowserUser(state, c)
+	if err != nil {
+		return "", err
+	}
 	var federation, enabled, transforms string
 	if f := c.Federation; f != nil {
 		federation = fmt.Sprintf("oauth identity provider external {\n driver %s\n realm external\n client_id %s\n client_secret {env.LEMONGATE_OAUTH_SECRET}\n base_auth_url %s\n", "generic", q(f.ClientID), q(strings.TrimSuffix(f.Issuer, "/")))
@@ -54,6 +60,7 @@ func Caddyfile(state string, c Config, signing string) (string, error) {
   local identity store localdb {
    realm local
    path %s
+   %s
   }
   %s
   authentication portal lemongate {
@@ -228,6 +235,60 @@ func Caddyfile(state string, c Config, signing string) (string, error) {
 			fmt.Fprintf(&sites, "https://:%s {\n tls internal%s\n respond \"Unknown host\" 421\n}\n", port, bindFor(port))
 		}
 	}
-	global := fmt.Sprintf(template, q(filepath.Join(state, "auth-runtime")), q(filepath.Join(state, "users.json")), federation, q(signing), enabled, transforms, policies.String())
+	global := fmt.Sprintf(template, q(filepath.Join(state, "auth-runtime")), q(filepath.Join(state, "users.json")), staticUser, federation, q(signing), enabled, transforms, policies.String())
 	return global + sites.String(), nil
+}
+
+// configuredBrowserUser lets AuthCrunch own user creation/password replacement.
+// Unchanged active hashes omit overwrite, preserving credential revisions on restart.
+func configuredBrowserUser(state string, c Config) (string, error) {
+	if c.PasswordHash == "" {
+		return "", nil
+	}
+	email := c.Username + "@lemongate.local"
+	overwrite := ""
+	var db struct {
+		Users []struct {
+			Username string `json:"username"`
+			Email    struct {
+				Address string `json:"address"`
+			} `json:"email_address"`
+			Passwords []struct {
+				Hash     string `json:"hash"`
+				Purpose  string `json:"purpose"`
+				Disabled bool   `json:"disabled"`
+				Expired  bool   `json:"expired"`
+			} `json:"passwords"`
+		} `json:"users"`
+	}
+	data, err := os.ReadFile(filepath.Join(state, "users.json"))
+	if err != nil && !os.IsNotExist(err) {
+		return "", fmt.Errorf("read local identity database: %w", err)
+	}
+	if err == nil {
+		if json.Unmarshal(data, &db) != nil {
+			return "", fmt.Errorf("local identity database is malformed")
+		}
+		rawHash := strings.SplitN(c.PasswordHash, ":", 3)[2]
+		for _, user := range db.Users {
+			if user.Username != c.Username {
+				continue
+			}
+			if user.Email.Address != "" {
+				email = user.Email.Address
+			}
+			overwrite = " overwrite"
+			for _, password := range user.Passwords {
+				if !password.Disabled && !password.Expired && (password.Purpose == "" || password.Purpose == "generic") && password.Hash == rawHash {
+					overwrite = ""
+					break
+				}
+			}
+			break
+		}
+	}
+	if strings.ContainsAny(email, "{}\r\n") {
+		return "", fmt.Errorf("local administrator email contains unsupported configuration characters")
+	}
+	return fmt.Sprintf("user %s {\n email %s\n roles authp/admin\n password %s%s\n}\n", q(c.Username), q(email), q(c.PasswordHash), overwrite), nil
 }

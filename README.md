@@ -13,7 +13,7 @@ Manage Lemonade through a browser login and connect harnesses using Lemonade’s
 Follow [the installation guide](docs/install.md), in order:
 
 1. Configure native Lemonade and its two API keys.
-2. Create LemonGate’s secret files and initialise it.
+2. Run interactive setup to enter credentials and review addresses.
 3. Allow the generated addresses, then start the container.
 4. Trust the CA and connect your browser or harness.
 
@@ -21,7 +21,7 @@ Linux amd64 is supported by the container; [binary bundles](docs/usage.md#linux-
 
 ## Upgrade with Podman
 
-Follow [upgrade and recovery](docs/upgrades.md) for backup, container replacement and rollback. **Keep your state and secrets; do not rerun `init`.**
+Follow [upgrade and recovery](docs/upgrades.md) for backup, container replacement and rollback. **Keep your state volume.** Interactive setup can update a stopped installation without resetting it.
 
 ## Guides
 
@@ -31,6 +31,7 @@ Follow [upgrade and recovery](docs/upgrades.md) for backup, container replacemen
 | Start LemonGate with copyable commands | [Podman installation](docs/install.md) |
 | Use `.local`, `.home.arpa`, IP addresses and LAN firewall rules | [LAN names and Avahi](docs/networking.md) |
 | Trust the CA and connect a harness | [Client setup](docs/trust.md) |
+| Initialise from mounted files without a terminal | [Automation](docs/automation.md) |
 | Change addresses/ports, use Docker/binaries or enable OIDC | [Advanced configuration](docs/usage.md) |
 | Diagnose startup, login or connection problems | [Troubleshooting](docs/troubleshooting.md) |
 | Understand API permissions and session limits | [Security model](docs/security.md) |
@@ -42,7 +43,7 @@ Follow [upgrade and recovery](docs/upgrades.md) for backup, container replacemen
 ```bash
 go test -race ./...
 go vet ./...
-scripts/release-build.sh v0.2.0
+scripts/release-build.sh v0.3.0
 ```
 
 LemonGate’s Go components use the standard library. Releases include pinned AuthCrunch and third-party licences; no model weights are bundled. LemonGate is MIT licensed.

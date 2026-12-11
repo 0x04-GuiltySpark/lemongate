@@ -70,12 +70,12 @@ Merge the printed `allow-interfaces=` setting into the existing `[server]` secti
 
 ## Add names to an existing installation
 
-The [fresh-install example](install.md#3-initialise-once) includes the `.local` and `.home.arpa` aliases. Existing v0.2.0 installations can add them without reinitialising users or the CA. Use the same selected port, state volume and upgraded image, and run from the installation directory. The example rebuilds the alias list from the short name plus the optional default-interface IPv4; append any other existing custom aliases before applying it:
+The [fresh-install example](install.md#2-run-interactive-setup) includes the `.local` and `.home.arpa` aliases. Existing v0.2.0 or later installations can add them without reinitialising users or the CA. Use the same selected port, state volume and upgraded image, and run from the installation directory. The example rebuilds the alias list from the short name plus the optional default-interface IPv4; append any other existing custom aliases before applying it:
 
 ```bash
 SERVER_NAME=$(hostname -s)
 HTTPS_PORT=8443
-IMAGE=ghcr.io/0x04-guiltyspark/lemongate:v0.2.0
+IMAGE=ghcr.io/0x04-guiltyspark/lemongate:v0.3.0
 DEFAULT_IFACE=$(ip -4 route show default | awk '{print $5; exit}')
 SERVER_IP=
 if [ -n "$DEFAULT_IFACE" ]; then

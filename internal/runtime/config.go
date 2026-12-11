@@ -15,6 +15,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 
 	"github.com/0x04-GuiltySpark/lemongate/internal/origin"
 )
@@ -24,7 +25,8 @@ type Config struct {
 	Aliases      []string    `json:"aliases,omitempty"`
 	Upstream     string      `json:"upstream"`
 	AdminKeyFile string      `json:"admin_key_file"`
-	PasswordFile string      `json:"password_file"`
+	PasswordFile string      `json:"password_file,omitempty"`
+	PasswordHash string      `json:"password_hash,omitempty"`
 	Username     string      `json:"username"`
 	TLS          string      `json:"tls"` // internal, acme, or external (HTTP behind TLS)
 	Federation   *Federation `json:"federation,omitempty"`
@@ -65,7 +67,15 @@ func (c Config) Validate() error {
 	if v.Hostname() != "localhost" && (ip == nil || !ip.IsLoopback()) {
 		return errors.New("upstream must be a loopback address")
 	}
-	for _, p := range []string{c.AdminKeyFile, c.PasswordFile} {
+	paths := []string{c.AdminKeyFile}
+	if c.PasswordHash != "" {
+		if !importedBrowserHash.MatchString(c.PasswordHash) {
+			return errors.New("unsupported browser password hash")
+		}
+	} else {
+		paths = append(paths, c.PasswordFile)
+	}
+	for _, p := range paths {
 		if !filepath.IsAbs(p) || strings.ContainsAny(p, "\r\n") {
 			return errors.New("secret files must use absolute paths")
 		}
@@ -121,12 +131,25 @@ func Init(state string, c Config) error {
 	if err := os.Chmod(state, 0700); err != nil {
 		return err
 	}
+	lock, err := os.OpenFile(filepath.Join(state, ".run.lock"), os.O_CREATE|os.O_RDWR, 0600)
+	if err != nil {
+		return err
+	}
+	defer lock.Close()
+	if err = syscall.Flock(int(lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+		return errors.New("another runtime or setup owns this state")
+	}
+	defer syscall.Flock(int(lock.Fd()), syscall.LOCK_UN)
 	if _, err := os.Stat(filepath.Join(state, "config.json")); err == nil {
 		return errors.New("configuration already exists; refusing to overwrite")
 	} else if !os.IsNotExist(err) {
 		return err
 	}
-	for _, p := range []string{c.PasswordFile, c.AdminKeyFile} {
+	secretFiles := []string{c.AdminKeyFile}
+	if c.PasswordHash == "" {
+		secretFiles = append(secretFiles, c.PasswordFile)
+	}
+	for _, p := range secretFiles {
 		if _, err := ReadSecret(p); err != nil {
 			return err
 		}
@@ -135,7 +158,15 @@ func Init(state string, c Config) error {
 	if _, err := rand.Read(b); err != nil {
 		return err
 	}
-	if err := os.WriteFile(filepath.Join(state, "signing-key"), []byte(hex.EncodeToString(b)), 0600); err != nil {
+	signing, err := os.OpenFile(filepath.Join(state, "signing-key"), os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+	if err != nil {
+		return err
+	}
+	if _, err = signing.Write([]byte(hex.EncodeToString(b))); err != nil {
+		signing.Close()
+		return err
+	}
+	if err = signing.Close(); err != nil {
 		return err
 	}
 	data, err := json.MarshalIndent(c, "", "  ")

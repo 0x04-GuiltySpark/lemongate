@@ -34,9 +34,12 @@ func Run(ctx context.Context, state, authcrunch, adapter string) error {
 	if err != nil {
 		return err
 	}
-	password, err := ReadSecret(c.PasswordFile)
-	if err != nil {
-		return err
+	var password string
+	if c.PasswordHash == "" {
+		password, err = ReadSecret(c.PasswordFile)
+		if err != nil {
+			return err
+		}
 	}
 	adminSecret, err := ReadSecret(c.AdminKeyFile)
 	if err != nil {
@@ -78,8 +81,11 @@ func Run(ctx context.Context, state, authcrunch, adapter string) error {
 	} else if !os.IsNotExist(e) {
 		return e
 	}
-	secrets := []string{password, adminSecret, signing}
-	env := append(safeEnvironment(os.Environ()), "XDG_DATA_HOME="+filepath.Join(state, "data"), "XDG_CONFIG_HOME="+filepath.Join(state, "config"), "AUTHP_ADMIN_USER="+c.Username, "AUTHP_ADMIN_EMAIL="+c.Username+"@lemongate.local", "AUTHP_ADMIN_SECRET="+password)
+	secrets := []string{password, adminSecret, signing, c.PasswordHash, strings.TrimPrefix(c.PasswordHash, "bcrypt:14:")}
+	env := append(safeEnvironment(os.Environ()), "XDG_DATA_HOME="+filepath.Join(state, "data"), "XDG_CONFIG_HOME="+filepath.Join(state, "config"))
+	if c.PasswordHash == "" {
+		env = append(env, "AUTHP_ADMIN_USER="+c.Username, "AUTHP_ADMIN_EMAIL="+c.Username+"@lemongate.local", "AUTHP_ADMIN_SECRET="+password)
+	}
 	if c.Federation != nil {
 		secret, e := ReadSecret(c.Federation.ClientSecretFile)
 		if e != nil {

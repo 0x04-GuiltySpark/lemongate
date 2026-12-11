@@ -74,8 +74,8 @@ This makes systemd pass the keys to the daemon. Exporting them in your login she
 | Secret | Where it belongs |
 | --- | --- |
 | `LEMONADE_API_KEY` | Native service environment and your laptop harness. |
-| `LEMONADE_ADMIN_API_KEY` | Native service environment and LemonGate’s `secrets/lemonade-admin-key`, with exactly the same value. |
-| LemonGate browser password | Choose a new password for LemonGate’s browser user `admin` and store it in `secrets/portal-password`. It is unrelated to `LEMONADE_API_KEY`, `LEMONADE_ADMIN_API_KEY` and your Linux account password. |
+| `LEMONADE_ADMIN_API_KEY` | Native service environment and LemonGate’s interactive setup prompt, with exactly the same value. |
+| LemonGate browser password | Choose a new password for LemonGate’s browser user `admin` during interactive setup. It is unrelated to `LEMONADE_API_KEY`, `LEMONADE_ADMIN_API_KEY` and your Linux account password. |
 
 Setting only the admin key leaves Lemonade’s regular API unauthenticated. Omitting the admin key makes it fall back to the regular key, removing the privilege separation. Both must be set to different values. These are environment variables, not JSON settings.
 

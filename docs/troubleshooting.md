@@ -14,10 +14,10 @@ podman logs --tail 100 lemongate
 | Docker socket permission error | Use `podman logs`; Docker is a separate engine. |
 | Container exits | Read its logs before deleting state or running init again. |
 | Login fails | Use user `admin` and your chosen LemonGate browser password. |
-| Login works, Lemonade administration fails | Match `secrets/lemonade-admin-key` to native `LEMONADE_ADMIN_API_KEY`; allow the exact HTTPS URL in native `allowed_origins`. |
+| Login works, Lemonade administration fails | Enter the exact native `LEMONADE_ADMIN_API_KEY` through interactive setup; allow the exact HTTPS URL in native `allowed_origins`. |
 | Backend containers missing from your `podman ps` | Native Lemonade runs them as its service account. |
 
-See [secret setup](install.md#2-create-secret-files). Read logs locally and redact secrets before sharing.
+See [interactive setup](install.md#2-run-interactive-setup). Read logs locally and redact secrets before sharing.
 
 ## Browser cannot connect
 
