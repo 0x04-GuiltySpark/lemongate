@@ -8,6 +8,16 @@ Manage Lemonade through a browser login and connect harnesses using Lemonade’s
 - One container; Lemonade stays on loopback.
 - Automatic certificate renewal and reusable client trust.
 
+## Screenshots
+
+**Sign in with your browser password.**
+
+![LemonGate password-only login](docs/screenshots/login.png)
+
+**Manage Lemonade, with sign-out in the corner leaf menu.**
+
+![Lemonade chat interface with the LemonGate leaf logout menu open](docs/screenshots/logout-menu.png)
+
 ## Run with Podman
 
 Follow [the installation guide](docs/install.md), in order:
