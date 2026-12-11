@@ -52,6 +52,7 @@ with tarfile.open(archive, 'r:gz') as source:
 PY
     chmod 0755 "$bundle/bin/"*
     cp README.md "$bundle/README.md"
+    cp install.sh "$bundle/install.sh"
     cp LICENSE "$bundle/licenses/LemonGate-LICENSE"
     cp -R third_party "$bundle/licenses/third_party"
     cp -R docs "$bundle/docs"

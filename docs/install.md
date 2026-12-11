@@ -1,5 +1,7 @@
 # Install with rootless Podman
 
+This is the manual process. The [guided installer](../README.md#quick-start-or-upgrade) configures native Lemonade and reboot persistence for you; install the native Lemonade package before using that shortcut.
+
 Run these steps on the Linux server, as your normal user, in one Bash terminal. Set up LemonGate first; native Lemonade comes in step 4. The container targets amd64; [binary bundles](usage.md#linux-binary-bundle) also support arm64.
 
 ## 1. Choose credentials
@@ -17,7 +19,7 @@ Generate each API key with your password manager or run `openssl rand -hex 32` t
 ```bash
 SERVER_NAME=$(hostname -s)
 HTTPS_PORT=8443
-IMAGE=ghcr.io/0x04-guiltyspark/lemongate:v0.3.6
+IMAGE=ghcr.io/0x04-guiltyspark/lemongate:v0.4.0
 ```
 
 Change `HTTPS_PORT` now to choose another unprivileged port, such as 9443. Optionally [install Avahi](networking.md#install-avahi-on-the-server) for `.local` discovery without router DNS.

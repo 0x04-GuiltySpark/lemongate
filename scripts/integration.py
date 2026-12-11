@@ -84,6 +84,9 @@ def main():
             [
                 binaries[0],
                 "init",
+                "--managed-secrets",
+                "--authcrunch",
+                binaries[2],
                 "--state",
                 str(state),
                 "--origin",
@@ -100,6 +103,10 @@ def main():
             check=True,
             stdout=subprocess.DEVNULL,
         )
+        saved = json.loads((state / "config.json").read_text())
+        assert not saved.get("password_file") and saved["password_hash"].startswith(
+            "bcrypt:14:"
+        ), "file-based setup retained a plaintext browser-password reference"
         ca = state / "data/caddy/pki/authorities/local/root.crt"
         with tempfile.TemporaryFile() as log:
             process = subprocess.Popen(

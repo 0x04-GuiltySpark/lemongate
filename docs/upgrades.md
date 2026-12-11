@@ -1,6 +1,16 @@
 # Upgrade and recovery
 
-Upgrades are manual. Run these commands as the original Podman user, from the installation directory. Allow a short interruption. For bind-mounted state or custom mounts, keep your existing paths.
+For guided upgrades, rerun the [README quickstart](../README.md#quick-start-or-upgrade) as the original installing user. It keeps the detected method and credentials, takes a private stopped-state backup and reinstalls the latest release even when the version is unchanged. Podman upgrades clone the container configuration to preserve its mounts; the previous stopped container is retained until you remove it after verification. Binary bundles and backups live under `~/.local/share/lemongate` (or `$XDG_DATA_HOME/lemongate`); the service is `systemctl --user status lemongate`.
+
+The commands below are the **manual Podman process**. Run them as the original Podman user, from the installation directory. Allow a short interruption. For bind-mounted state or custom mounts, keep your existing paths.
+
+## Guided installer recovery
+
+On failure, the installer prints its private backup directory. If the new runtime could have changed state, it disables the new service and keeps the old container/bundle and snapshot for recovery. Do not restart an older version against unverified migrated state.
+
+For a failed first setup, `~/.config/lemongate/install-pending` (under `$XDG_CONFIG_HOME` if set) records the backup. Restore/finish [native configuration](linux-server.md), inspect the retained gateway state and remove that marker only when ready to retry. The installer does not delete existing credentials or reset the volume.
+
+For binary upgrade rollback, stop `lemongate.service`, move the failed `state` directory aside, and restore `state.tar` to the **original state path** so absolute credential paths still work. Restore the `current` symlink to the directory recorded in `previous-bundle.txt` and the backed-up user unit, then run `systemctl --user daemon-reload` and `systemctl --user enable --now lemongate`. Keep the failed state for diagnosis. Custom units and nonstandard native service paths use the manual process.
 
 ## 1. Back up
 
@@ -21,7 +31,7 @@ Continue only if every command succeeded. The backup is taken with the service s
 
 ## 2. Replace the container
 
-Choose a tag from [Releases](https://github.com/0x04-GuiltySpark/lemongate/releases) and read its migration notes. Replace `REPLACE_WITH_RELEASE_TAG` below, for example with `v0.3.6`:
+Choose a tag from [Releases](https://github.com/0x04-GuiltySpark/lemongate/releases) and read its migration notes. Replace `REPLACE_WITH_RELEASE_TAG` below, for example with `v0.4.0`:
 
 ```bash
 IMAGE=ghcr.io/0x04-guiltyspark/lemongate:REPLACE_WITH_RELEASE_TAG

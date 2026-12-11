@@ -8,6 +8,19 @@ Manage Lemonade through a browser login and connect harnesses using Lemonade’s
 - One container; Lemonade stays on loopback.
 - Automatic certificate renewal and reusable client trust.
 
+## Quick start or upgrade
+
+Install [native Lemonade](https://lemonade-server.ai/docs/guide/install/linux/) using your distro package, **not Snap**. Then run as your normal Linux user:
+
+```bash
+curl -fsSL --proto '=https' --tlsv1.2 \
+  https://raw.githubusercontent.com/0x04-GuiltySpark/lemongate/main/install.sh | bash
+```
+
+The [installer](install.sh) prompts before requesting sudo, prefers rootless Podman and falls back to a verified binary bundle with a user systemd service. It configures native Lemonade and startup after reboot. **Rerun the same command to upgrade or reinstall the latest release**, keeping the detected method, credentials and CA.
+
+Requires a Linux systemd login and sudo access. Existing `lemongate` Podman containers and installer-managed binary services are detected; custom service units use the manual guides below. Allow the HTTPS port through your LAN firewall and [trust the CA](docs/trust.md) on your laptop.
+
 ## Screenshots
 
 **Sign in with your browser password.**
@@ -18,7 +31,7 @@ Manage Lemonade through a browser login and connect harnesses using Lemonade’s
 
 ![Lemonade chat interface with the LemonGate leaf logout menu open](docs/screenshots/logout-menu.png)
 
-## Run with Podman
+## Manual installation with Podman
 
 Follow [the installation guide](docs/install.md), in order:
 
@@ -29,7 +42,7 @@ Follow [the installation guide](docs/install.md), in order:
 
 Linux amd64 is supported by the container; [binary bundles](docs/usage.md#linux-binary-bundle) also include arm64. [Releases](https://github.com/0x04-GuiltySpark/lemongate/releases) contain checksummed downloads.
 
-## Upgrade with Podman
+## Manual upgrade with Podman
 
 Follow [upgrade and recovery](docs/upgrades.md) for backup, container replacement and rollback. **Keep your state volume.** Interactive setup can update a stopped installation without resetting it.
 
@@ -53,7 +66,7 @@ Follow [upgrade and recovery](docs/upgrades.md) for backup, container replacemen
 ```bash
 go test -race ./...
 go vet ./...
-scripts/release-build.sh v0.3.6
+scripts/release-build.sh v0.4.0
 ```
 
 LemonGate’s Go components use the standard library. Releases include pinned AuthCrunch and third-party licences; no model weights are bundled. LemonGate is MIT licensed.

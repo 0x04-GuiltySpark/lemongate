@@ -38,6 +38,7 @@ jobs:
           go version
           go vet ./...
           go test -race -count=1 ./...
+          bash scripts/test-install.sh
           scripts/release-build.sh "$TAG"
           export LEMONGATE_AUTHCRUNCH_TEST="$PWD/dist/lemongate_${TAG#v}_linux_amd64/bin/authcrunch"
           export LEMONGATE_BINARY_TEST="$PWD/dist/lemongate_${TAG#v}_linux_amd64/bin/lemongate"

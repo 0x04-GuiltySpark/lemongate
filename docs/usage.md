@@ -6,8 +6,8 @@ Download the matching archive and `SHA256SUMS` from the same [release](https://g
 
 ```bash
 sha256sum --ignore-missing --check SHA256SUMS
-tar -xzf lemongate_0.3.6_linux_amd64.tar.gz
-cd lemongate_0.3.6_linux_amd64
+tar -xzf lemongate_0.4.0_linux_amd64.tar.gz
+cd lemongate_0.4.0_linux_amd64
 ```
 
 Keep the three executables together. Run interactive setup in your terminal, then start as the same unprivileged account:
@@ -20,7 +20,7 @@ bin/lemongate run --state ./state \
   --adapter "$PWD/bin/lemongate-adapter"
 ```
 
-Use your preferred service supervisor for a persistent native installation. Never expose a second Lemonade listener just to make the proxy work.
+The [guided installer](../README.md#quick-start-or-upgrade) creates a persistent user systemd service when using the binary method. For this manual bundle installation, use your preferred service supervisor. Never expose a second Lemonade listener just to make the proxy work.
 
 ## Compose
 
@@ -49,23 +49,23 @@ mkdir -p state
 chmod 700 state
 docker run --rm -it --network host --hostname "$SERVER_NAME" --user "$(id -u):$(id -g)" \
   -v "$PWD/state:/state" \
-  ghcr.io/0x04-guiltyspark/lemongate:v0.3.6 init --port "$HTTPS_PORT"
+  ghcr.io/0x04-guiltyspark/lemongate:v0.4.0 init --port "$HTTPS_PORT"
 docker run -d --name lemongate --restart unless-stopped --network host \
   --user "$(id -u):$(id -g)" \
   -v "$PWD/state:/state" \
-  ghcr.io/0x04-guiltyspark/lemongate:v0.3.6 run
+  ghcr.io/0x04-guiltyspark/lemongate:v0.4.0 run
 ```
 
 Add the appropriate SELinux label on Fedora. Keep state and secrets private; do not make them world-readable to solve ownership errors.
 
 ## Change hostname, IP or port
 
-Upgrade the running installation to v0.3.6 or later first, then [back up state](upgrades.md#1-back-up). Initialisation discovers addresses once and saves them; ordinary restarts do not silently add new interfaces or DHCP addresses. To refresh discovery or change the port while retaining users and CA:
+Upgrade the running installation to v0.4.0 or later first, then [back up state](upgrades.md#1-back-up). Initialisation discovers addresses once and saves them; ordinary restarts do not silently add new interfaces or DHCP addresses. To refresh discovery or change the port while retaining users and CA:
 
 ```bash
 SERVER_NAME=$(hostname -s)
 HTTPS_PORT=9443
-IMAGE=ghcr.io/0x04-guiltyspark/lemongate:v0.3.6
+IMAGE=ghcr.io/0x04-guiltyspark/lemongate:v0.4.0
 podman stop lemongate &&
   podman run --rm --network host --hostname "$SERVER_NAME" \
     -v lemongate-state:/state \
@@ -142,7 +142,7 @@ Releases also include a checksummed Linux amd64 container archive. This works if
 ```bash
 # Download the release image archive and SHA256SUMS first.
 sha256sum --ignore-missing --check SHA256SUMS
-podman load -i lemongate_0.3.6_linux_amd64_image.tar.gz
+podman load -i lemongate_0.4.0_linux_amd64_image.tar.gz
 ```
 
 Then follow the [normal installation commands](install.md). The archive contains the same versioned image, not a separate installation method.

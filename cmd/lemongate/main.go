@@ -37,6 +37,7 @@ func run(args []string) error {
 	case "init":
 		c := app.Config{}
 		interactive := fs.Bool("interactive", false, "prompt for settings and credentials on a terminal")
+		managed := fs.Bool("managed-secrets", false, "copy file credentials into managed state and hash the browser password (new installations only)")
 		clearAliases := fs.Bool("clear-aliases", false, "clear saved aliases in interactive setup")
 		executable, err := os.Executable()
 		if err != nil {
@@ -65,6 +66,9 @@ func run(args []string) error {
 		filesMissing := c.AdminKeyFile == "" && c.PasswordFile == ""
 		terminal := isTerminal(os.Stdin)
 		if *interactive || (filesMissing && terminal) {
+			if *managed {
+				return errors.New("--managed-secrets requires --admin-key-file and --password-file")
+			}
 			if !terminal {
 				return errors.New("interactive setup requires a terminal; use podman run --rm -it")
 			}
@@ -111,7 +115,12 @@ func run(args []string) error {
 		if err != nil {
 			return err
 		}
-		if err = app.Init(abs, c); err != nil {
+		if *managed {
+			err = initManaged(abs, c, *authcrunch)
+		} else {
+			err = app.Init(abs, c)
+		}
+		if err != nil {
 			return err
 		}
 		fmt.Println("Initialised LemonGate. Keep the state directory and secret files private.")
