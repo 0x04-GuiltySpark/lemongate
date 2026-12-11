@@ -82,10 +82,6 @@ func Caddyfile(state string, c Config, signing string) (string, error) {
     custom js path %s
     template login %s
     template sandbox %s
-    template portal %s
-    links {
-     "Open Lemonade" "/" icon "las la-lemon"
-    }
    }
    %s
   }
@@ -139,6 +135,11 @@ func Caddyfile(state string, c Config, signing string) (string, error) {
   }
   handle /auth/* {
    route {
+   @applications {
+    path /auth/portal /auth/portal/
+    method GET HEAD
+   }
+   redir @applications / 303
    @unused_portal_path not path /auth/ /auth/login /auth/logout /auth/portal /auth/whoami /auth/sandbox/* /auth/assets/* /auth/oauth2/* /auth/provider/* /auth/favicon*
    respond @unused_portal_path "Portal application not enabled" 403
    @unsupported_auth_type {
@@ -263,7 +264,7 @@ func Caddyfile(state string, c Config, signing string) (string, error) {
 	global := fmt.Sprintf(template, q(filepath.Join(state, "auth-runtime")), q(filepath.Join(state, "users.json")), staticUser, federation, q(signing), enabled,
 		q(filepath.Join(state, "ui", "lemongate.png")), q(filepath.Join(state, "ui", "lemongate.css")),
 		q(filepath.Join(state, "ui", "lemongate.js")),
-		q(filepath.Join(state, "ui", "login.template")), q(filepath.Join(state, "ui", "sandbox.template")), q(filepath.Join(state, "ui", "portal.template")),
+		q(filepath.Join(state, "ui", "login.template")), q(filepath.Join(state, "ui", "sandbox.template")),
 		transforms, policies.String())
 	return global + sites.String(), nil
 }

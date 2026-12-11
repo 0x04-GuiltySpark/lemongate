@@ -79,6 +79,11 @@ func New(c Config) (*Handler, error) {
 		p.Out.Host = h.origins[selected]
 		// No caller identity or gateway cookies are part of Lemonade authentication.
 		stripIdentity(p.Out.Header)
+		if browserDocument(p.Out) {
+			p.Out.Header.Set("Accept-Encoding", "identity")
+			p.Out.Header.Del("If-None-Match")
+			p.Out.Header.Del("If-Modified-Since")
+		}
 	}, ErrorHandler: func(w http.ResponseWriter, r *http.Request, e error) {
 		fail(w, http.StatusBadGateway, "upstream unavailable")
 	}, ModifyResponse: func(r *http.Response) error {
@@ -89,7 +94,7 @@ func New(c Config) (*Handler, error) {
 				return errors.New("upstream redirect rejected")
 			}
 		}
-		return nil
+		return injectSessionMenu(r)
 	}}
 	return h, nil
 }
@@ -174,6 +179,9 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	switch r.URL.Path {
+	case "/_lemongate/session.js", "/_lemongate/session.css":
+		serveSessionAsset(w, r)
+		return
 	case "/_lemongate/connect":
 		if r.Method != "GET" {
 			fail(w, 405, "method not allowed")
@@ -206,7 +214,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		fail(w, 503, "admin credentials unavailable")
 		return
 	}
-	out := r.Clone(r.Context())
+	out := r.Clone(context.WithValue(r.Context(), browserContextKey{}, true))
 	out.URL = cloneURL(r.URL)
 	q, e := url.ParseQuery(out.URL.RawQuery)
 	if e != nil {

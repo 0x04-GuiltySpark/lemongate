@@ -1,0 +1,98 @@
+package adapter
+
+import (
+	"bytes"
+	_ "embed"
+	"io"
+	"mime"
+	"net/http"
+	"regexp"
+	"strings"
+)
+
+//go:embed session/menu.js
+var sessionScript []byte
+
+//go:embed session/menu.css
+var sessionStyles []byte
+
+type browserContextKey struct{}
+
+var documentHeadEnd = regexp.MustCompile(`(?i)</head\s*>`)
+
+func browserDocument(r *http.Request) bool {
+	if r.Context().Value(browserContextKey{}) != true || r.Method != http.MethodGet || isWebSocket(r) || r.Header.Get("Range") != "" {
+		return false
+	}
+	for _, prefix := range []string{"/v1/", "/v0/", "/api/", "/internal/", "/mcp", "/logs/", "/spans/", "/metrics", "/_lemongate/"} {
+		if strings.HasPrefix(r.URL.Path, prefix) {
+			return false
+		}
+	}
+	dest := r.Header.Get("Sec-Fetch-Dest")
+	return dest == "document" || dest == "iframe" || (dest == "" && strings.Contains(r.Header.Get("Accept"), "text/html"))
+}
+
+func serveSessionAsset(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		w.Header().Set("Allow", "GET, HEAD")
+		fail(w, http.StatusMethodNotAllowed, "method not allowed")
+		return
+	}
+	data, contentType := sessionScript, "text/javascript; charset=utf-8"
+	if r.URL.Path == "/_lemongate/session.css" {
+		data, contentType = sessionStyles, "text/css; charset=utf-8"
+	}
+	w.Header().Set("Content-Type", contentType)
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Header().Set("Cache-Control", "no-store")
+	if r.Method == http.MethodGet {
+		w.Write(data)
+	}
+}
+
+type sessionBody struct {
+	io.Reader
+	io.Closer
+}
+
+func injectSessionMenu(r *http.Response) error {
+	if !browserDocument(r.Request) || r.StatusCode != http.StatusOK || r.Header.Get("Content-Disposition") != "" || r.Header.Get("Content-Encoding") != "" || len(r.Trailer) != 0 {
+		return nil
+	}
+	mediaType, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
+	if err != nil || mediaType != "text/html" {
+		return nil
+	}
+	// Read only the document head, bounded to 64 KiB. The remaining body stays
+	// streamed, and non-document traffic never enters this path.
+	var prefix []byte
+	chunk := make([]byte, 512)
+	for len(prefix) < 64*1024 {
+		n, err := r.Body.Read(chunk)
+		prefix = append(prefix, chunk[:n]...)
+		if err != nil && err != io.EOF {
+			return err
+		}
+		if location := documentHeadEnd.FindIndex(prefix); location != nil {
+			i := location[0]
+			markup := []byte(`<script defer src="/_lemongate/session.js"></script>`)
+			injected := make([]byte, 0, len(prefix)+len(markup))
+			injected = append(injected, prefix[:i]...)
+			injected = append(injected, markup...)
+			injected = append(injected, prefix[i:]...)
+			r.Body = sessionBody{Reader: io.MultiReader(bytes.NewReader(injected), r.Body), Closer: r.Body}
+			r.ContentLength = -1
+			for _, header := range []string{"Content-Length", "ETag", "Last-Modified", "Content-MD5", "Digest", "Content-Digest", "Repr-Digest", "Accept-Ranges"} {
+				r.Header.Del(header)
+			}
+			r.Header.Set("Cache-Control", "no-store")
+			return nil
+		}
+		if err == io.EOF {
+			break
+		}
+	}
+	r.Body = sessionBody{Reader: io.MultiReader(bytes.NewReader(prefix), r.Body), Closer: r.Body}
+	return nil
+}

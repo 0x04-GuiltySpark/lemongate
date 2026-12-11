@@ -58,9 +58,17 @@ def main():
                 self.send_response(
                     200 if auth in ("Bearer " + admin, "Bearer " + regular) else 401
                 )
-                self.send_header("Content-Type", "application/json")
+                self.send_header(
+                    "Content-Type",
+                    "text/html" if self.path == "/" else "application/json",
+                )
                 self.end_headers()
-                self.wfile.write(b'{"data":[]}')
+                if self.path == "/":
+                    self.wfile.write(
+                        b"<!doctype html><html><head><title>Lemonade fixture</title></head><body>Models</body></html>"
+                    )
+                else:
+                    self.wfile.write(b'{"data":[]}')
 
         backend = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Upstream)
         backend_thread = threading.Thread(target=backend.serve_forever, daemon=True)
@@ -202,10 +210,15 @@ def main():
                     .group(1)
                     .decode()
                 )
-                status, _, _ = request(
-                    action, {"secret": password, "sandbox_id": sandbox}
+                status, body, _ = request(
+                    action,
+                    {"secret": password, "sandbox_id": sandbox},
+                    {"Accept": "text/html"},
                 )
-                assert status == 200
+                assert status == 200 and b"Lemonade fixture" in body
+                assert body.count(b"/_lemongate/session.js") == 1, (
+                    "login did not open proxied Lemonade"
+                )
                 token = next(
                     cookie for cookie in jar if cookie.name == "AUTHP_ACCESS_TOKEN"
                 )
@@ -222,6 +235,14 @@ def main():
                 )
                 status, body, _ = request("/_lemongate/connect")
                 assert status == 200 and admin.encode() not in body
+                for asset in ("session.js", "session.css"):
+                    status, body, _ = request("/_lemongate/" + asset)
+                    assert status == 200 and body and admin.encode() not in body
+                status, body, _ = request(
+                    "/auth/portal?redirect_url=https://outside.invalid/",
+                    headers={"Accept": "text/html"},
+                )
+                assert status == 200 and b"Lemonade fixture" in body
                 assert request("/_lemongate/ca.crt")[1] == ca.read_bytes()
                 assert (
                     request(
@@ -273,6 +294,11 @@ def main():
                 request("/auth/logout")
                 assert not any(cookie.name == "AUTHP_ACCESS_TOKEN" for cookie in jar), (
                     "logout retained access cookie"
+                )
+                status, body, _ = request("/", headers={"Accept": "text/html"})
+                assert status == 200 and b"data-local-auto" in body
+                assert b"/_lemongate/session.js" not in body, (
+                    "logged-out browser reached Lemonade"
                 )
                 # Stateless access JWTs remain usable until expiry: this is an
                 # explicit bounded limitation, not claimed immediate revocation.

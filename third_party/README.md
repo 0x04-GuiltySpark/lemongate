@@ -8,4 +8,4 @@ The upstream AuthCrunch archive's own licence is also included separately in eac
 
 `browser-components.json` preserves licence texts for the identified Materialize, cash-dom, animejs, React and React DOM components embedded in upstream assets. This is an identified-component notice inventory, not a complete browser-application SBOM. Unsupported upstream application routes remain unavailable through LemonGate.
 
-The login, sandbox and portal templates in `internal/runtime/ui/` are adapted from `greenpau/go-authcrunch` v1.6.0 (the library in AuthCrunch v1.7.0), under its retained Apache-2.0 licence in `licenses/github.com_greenpau_go-authcrunch__v1.6.0/`. Changes provide LemonGate branding and remove unsupported login navigation; AuthCrunch retains authentication handling.
+The login and sandbox templates in `internal/runtime/ui/` are adapted from `greenpau/go-authcrunch` v1.6.0 (the library in AuthCrunch v1.7.0), under its retained Apache-2.0 licence in `licenses/github.com_greenpau_go-authcrunch__v1.6.0/`. Changes provide LemonGate branding and remove unsupported login navigation; AuthCrunch retains authentication handling.

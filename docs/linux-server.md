@@ -100,7 +100,7 @@ podman exec lemongate /usr/local/bin/lemongate origins
 If the container is stopped, use the same image version as your installation:
 
 ```bash
-IMAGE=ghcr.io/0x04-guiltyspark/lemongate:v0.3.2
+IMAGE=ghcr.io/0x04-guiltyspark/lemongate:v0.3.3
 podman run --rm -v lemongate-state:/state "$IMAGE" origins
 ```
 

@@ -15,7 +15,7 @@ Optionally [install Avahi](networking.md#install-avahi-on-the-server) for `.loca
 ```bash
 SERVER_NAME=$(hostname -s)
 HTTPS_PORT=8443
-IMAGE=ghcr.io/0x04-guiltyspark/lemongate:v0.3.2
+IMAGE=ghcr.io/0x04-guiltyspark/lemongate:v0.3.3
 ```
 
 Change `HTTPS_PORT` before continuing to use another unprivileged port, such as 9443.
@@ -76,7 +76,9 @@ Use the same user and Podman engine throughout. `docker logs` cannot inspect thi
 
 [Export and trust the public CA](trust.md#first-laptop), then open a printed HTTPS URL and enter your chosen **LemonGate browser password**. The local account is selected automatically; no username entry is needed. Your Linux password and native API keys are separate credentials. If external sign-in is configured, choose **Use password** or the provider button.
 
-Use **Connect a harness** for the API URL and CA instructions. Supply regular `LEMONADE_API_KEY` to the harness. [Harness setup](trust.md#connect-a-harness).
+Sign-in opens Lemonade directly. Hover over the green corner to reveal a leaf; click or tap it for **Log out of LemonGate**. Keyboard users can Tab to the leaf, press Enter to open its menu and Escape to close it.
+
+Open `/_lemongate/connect` on the same HTTPS address for **Connect a harness**, with the API URL and CA instructions. Supply regular `LEMONADE_API_KEY` to the harness. [Harness setup](trust.md#connect-a-harness).
 
 ## Run setup again
 

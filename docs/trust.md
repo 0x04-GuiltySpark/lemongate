@@ -22,7 +22,7 @@ Compare the fingerprint with a trusted server console. An authenticated download
 ## Connect a harness
 
 1. Open one of the HTTPS URLs printed during setup and log in as `admin`.
-2. Open **Connect a harness** for the CA fingerprint and API URL.
+2. Open `/_lemongate/connect` on the same HTTPS address for **Connect a harness**, with the CA fingerprint and API URL.
 3. Use the printed OpenAI-compatible URL ending in `/v1` as the harness base URL.
 4. Supply native `LEMONADE_API_KEY`, never `LEMONADE_ADMIN_API_KEY` or the browser password.
 
