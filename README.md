@@ -7,6 +7,7 @@ Manage Lemonade through a browser login and connect harnesses using Lemonade’s
 - Hostname and direct IP access, with configurable ports.
 - One container; Lemonade stays on loopback.
 - Automatic certificate renewal and reusable client trust.
+- A leaf-menu [API Console](docs/usage.md#api-console) for JSON requests and speech playback without curl.
 
 ## Quick start or upgrade
 
@@ -66,7 +67,8 @@ Follow [upgrade and recovery](docs/upgrades.md) for backup, container replacemen
 ```bash
 go test -race ./...
 go vet ./...
-scripts/release-build.sh v0.4.0
+node scripts/test-console.mjs
+scripts/release-build.sh v0.5.0
 ```
 
 LemonGate’s Go components use the standard library. Releases include pinned AuthCrunch and third-party licences; no model weights are bundled. LemonGate is MIT licensed.

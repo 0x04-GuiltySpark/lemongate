@@ -286,7 +286,7 @@ def main():
                 )
                 status, body, _ = request("/_lemongate/connect")
                 assert status == 200 and admin.encode() not in body
-                for asset in ("session.js", "session.css"):
+                for asset in ("session.js", "session.css", "console.js"):
                     status, body, _ = request("/_lemongate/" + asset)
                     assert status == 200 and body and admin.encode() not in body
                 status, body, _ = request(

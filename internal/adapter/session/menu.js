@@ -9,6 +9,7 @@
   const shell = document.createElement('div');
   shell.className = 'shell';
   const button = document.createElement('button');
+  button.className = 'leaf-button';
   button.type = 'button';
   button.setAttribute('aria-label', 'LemonGate session menu');
   button.setAttribute('aria-controls', 'session-panel');
@@ -26,8 +27,22 @@
   panel.id = 'session-panel';
   panel.inert = true;
   panel.setAttribute('aria-hidden', 'true');
+  const apiConsole = document.createElement('button');
+  apiConsole.type = 'button';
+  apiConsole.className = 'menu-item';
+  apiConsole.setAttribute('aria-haspopup', 'dialog');
+  const consoleIcon = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  consoleIcon.setAttribute('viewBox', '0 0 24 24');
+  consoleIcon.setAttribute('aria-hidden', 'true');
+  consoleIcon.classList.add('logout-icon');
+  const consolePath = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+  consolePath.setAttribute('d', 'M4 4h16v16H4z M7 8l3 3-3 3 M12 15h5');
+  consoleIcon.append(consolePath);
+  apiConsole.append(consoleIcon, document.createTextNode('API Console'));
+  const divider = document.createElement('hr');
   const logout = document.createElement('a');
   logout.href = '/auth/logout';
+  logout.className = 'menu-item';
   const logoutIcon = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
   logoutIcon.setAttribute('viewBox', '0 0 24 24');
   logoutIcon.setAttribute('aria-hidden', 'true');
@@ -36,7 +51,7 @@
   logoutPath.setAttribute('d', 'M9 4H5a1 1 0 0 0-1 1v14a1 1 0 0 0 1 1h4 M14 8l4 4-4 4 M8 12h10');
   logoutIcon.append(logoutPath);
   logout.append(logoutIcon, document.createTextNode('Log out of LemonGate'));
-  panel.append(logout);
+  panel.append(apiConsole, divider, logout);
   shell.append(button, panel);
   root.append(style, shell);
   document.body.append(host);
@@ -51,6 +66,18 @@
   let hovered = false;
   let pinned = false;
   let leaveTimer;
+  apiConsole.addEventListener('click', async () => {
+    apiConsole.disabled = true;
+    try {
+      const { openConsole } = await import('/_lemongate/console.js');
+      pinned = false;
+      hovered = false;
+      show(false);
+      openConsole(root, button);
+    } catch {
+      apiConsole.textContent = 'Could not open console. Reload and retry.';
+    } finally { apiConsole.disabled = false; }
+  });
   shell.addEventListener('pointerenter', (event) => {
     clearTimeout(leaveTimer);
     if (event.pointerType === 'touch') return;

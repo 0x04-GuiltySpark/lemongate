@@ -6,8 +6,8 @@ Download the matching archive and `SHA256SUMS` from the same [release](https://g
 
 ```bash
 sha256sum --ignore-missing --check SHA256SUMS
-tar -xzf lemongate_0.4.0_linux_amd64.tar.gz
-cd lemongate_0.4.0_linux_amd64
+tar -xzf lemongate_0.5.0_linux_amd64.tar.gz
+cd lemongate_0.5.0_linux_amd64
 ```
 
 Keep the three executables together. Run interactive setup in your terminal, then start as the same unprivileged account:
@@ -49,23 +49,23 @@ mkdir -p state
 chmod 700 state
 docker run --rm -it --network host --hostname "$SERVER_NAME" --user "$(id -u):$(id -g)" \
   -v "$PWD/state:/state" \
-  ghcr.io/0x04-guiltyspark/lemongate:v0.4.0 init --port "$HTTPS_PORT"
+  ghcr.io/0x04-guiltyspark/lemongate:v0.5.0 init --port "$HTTPS_PORT"
 docker run -d --name lemongate --restart unless-stopped --network host \
   --user "$(id -u):$(id -g)" \
   -v "$PWD/state:/state" \
-  ghcr.io/0x04-guiltyspark/lemongate:v0.4.0 run
+  ghcr.io/0x04-guiltyspark/lemongate:v0.5.0 run
 ```
 
 Add the appropriate SELinux label on Fedora. Keep state and secrets private; do not make them world-readable to solve ownership errors.
 
 ## Change hostname, IP or port
 
-Upgrade the running installation to v0.4.0 or later first, then [back up state](upgrades.md#1-back-up). Initialisation discovers addresses once and saves them; ordinary restarts do not silently add new interfaces or DHCP addresses. To refresh discovery or change the port while retaining users and CA:
+Upgrade the running installation to v0.5.0 or later first, then [back up state](upgrades.md#1-back-up). Initialisation discovers addresses once and saves them; ordinary restarts do not silently add new interfaces or DHCP addresses. To refresh discovery or change the port while retaining users and CA:
 
 ```bash
 SERVER_NAME=$(hostname -s)
 HTTPS_PORT=9443
-IMAGE=ghcr.io/0x04-guiltyspark/lemongate:v0.4.0
+IMAGE=ghcr.io/0x04-guiltyspark/lemongate:v0.5.0
 podman stop lemongate &&
   podman run --rm --network host --hostname "$SERVER_NAME" \
     -v lemongate-state:/state \
@@ -142,10 +142,18 @@ Releases also include a checksummed Linux amd64 container archive. This works if
 ```bash
 # Download the release image archive and SHA256SUMS first.
 sha256sum --ignore-missing --check SHA256SUMS
-podman load -i lemongate_0.4.0_linux_amd64_image.tar.gz
+podman load -i lemongate_0.5.0_linux_amd64_image.tar.gz
 ```
 
 Then follow the [normal installation commands](install.md). The archive contains the same versioned image, not a separate installation method.
+
+## API Console
+
+Open the green corner leaf → **API Console**. The horizontal rule separates it from logout. Choose a preset, edit the native API path/JSON and select **Send request**. Speech responses include playback and download; JSON and native errors appear with their HTTP status.
+
+Requests use your browser’s **administrator session**; no API key is needed, and the server-held admin key is not sent to JavaScript. External destinations and login routes are unavailable. Destructive operations ask for confirmation. **Cancel** stops waiting; it does not undo an action the server already completed. Drafts stay in the current page only; responses and audio are cleared on close.
+
+The console supports buffered responses: 1 MiB request JSON, 2 MiB text responses and 32 MiB audio/binary responses. Streaming is not supported yet. For Kokoro, use **Generate speech** and put `voice` in the speech request; the console does not change which persistent model options Lemonade accepts.
 
 ## Keys and sessions
 

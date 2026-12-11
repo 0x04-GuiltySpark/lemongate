@@ -111,7 +111,7 @@ func TestBrowserDocumentHeadDoesNotBufferRemainingBody(t *testing.T) {
 
 func TestSessionAssetsRequireBrowserMode(t *testing.T) {
 	h, _ := setup(t, protected)
-	for _, path := range []string{"/_lemongate/session.js", "/_lemongate/session.css"} {
+	for _, path := range []string{"/_lemongate/session.js", "/_lemongate/session.css", "/_lemongate/console.js"} {
 		if w := request(h, "GET", path, "api", "Bearer "+native, ""); w.Code != 403 {
 			t.Fatal("API key reached session assets")
 		}

@@ -179,7 +179,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	switch r.URL.Path {
-	case "/_lemongate/session.js", "/_lemongate/session.css":
+	case "/_lemongate/session.js", "/_lemongate/session.css", "/_lemongate/console.js":
 		serveSessionAsset(w, r)
 		return
 	case "/_lemongate/connect":

@@ -37,3 +37,4 @@ jobs:
           bash -n scripts/release-build.sh
           bash -n install.sh scripts/test-install.sh
           bash scripts/test-install.sh
+          node scripts/test-console.mjs
