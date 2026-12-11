@@ -1,14 +1,28 @@
 # LemonGate
 
-**Secure LAN access for native Lemonade Server.**
+**Secure LAN access for native [Lemonade Server](https://github.com/lemonade-sdk/lemonade).**
 
 Keep Lemonade on the server's loopback interface. Use one browser login to manage it, and its existing API key from your laptop harness. LemonGate adds HTTPS, a local certificate authority and a **Connect a harness** page without putting an admin key in your browser.
+
+## Install Lemonade first
+
+Follow [Lemonade’s Linux installation guide](https://lemonade-server.ai/docs/guide/install/linux/) and install the server as a **native service** using your distribution’s package. Native Lemonade can access the host’s GPU drivers, downloaded runtimes and Podman backends directly; running Lemonade inside Docker adds device and nested-container setup. LemonGate itself can still run in Podman.
+
+Prefer a native package over the strictly confined server Snap when you want host backend management. See [Linux setup](docs/linux-server.md) for distro differences, Snap limitations and service configuration.
+
+## Configure Lemonade
+
+Before starting LemonGate, follow [the native service setup](docs/linux-server.md#configure-the-native-system-service) and [Lemonade’s configuration reference](https://lemonade-server.ai/docs/guide/configuration/):
+
+- Keep Lemonade on `127.0.0.1:13305` and allow your exact HTTPS proxy origin.
+- Set **both** `LEMONADE_API_KEY` (for harnesses) and a **different** `LEMONADE_ADMIN_API_KEY` (for LemonGate) in the native service’s environment, then restart it.
+- Confirm an unauthenticated `/v1/models` request returns **401** before continuing.
+
+The API keys are environment variables, not `config.json` properties. Typing an admin key into LemonGate’s setup does **not** configure Lemonade: the same admin key must already be set on the native service. The browser password is a third, separate secret.
 
 ## Run with Podman
 
 Linux is the initial deployment target. The container release targets amd64; downloadable bundles also include Linux arm64. Choose a stable hostname that your laptop resolves to the server, such as `lemonade.home.arpa`.
-
-First configure your native Lemonade service with **both** `LEMONADE_API_KEY` and a different `LEMONADE_ADMIN_API_KEY`, bound to `127.0.0.1:13305`. Restart it using your operating system's service tools. Keep backend ports off the LAN too.
 
 Create two private files without putting secrets in command history (use at least 16 characters for each secret):
 
@@ -21,7 +35,7 @@ chmod 600 secrets/*
 podman volume create lemongate-state
 ```
 
-Initialise once, then start:
+Replace `lemonade.home.arpa` below with your chosen hostname and use the same origin in Lemonade’s configuration. Initialise once, then start:
 
 ```bash
 IMAGE=ghcr.io/0x04-guiltyspark/lemongate:v0.1.0
@@ -37,6 +51,15 @@ podman run -d --name lemongate --restart unless-stopped --network host \
   -v "$PWD/secrets:/secrets:ro,Z" \
   "$IMAGE" run
 ```
+
+Check the container using the same user and runtime that started it:
+
+```bash
+podman ps -a
+podman logs --tail 100 lemongate
+```
+
+`docker logs` cannot inspect a rootless Podman container. See [installation checks and troubleshooting](docs/linux-server.md#check-the-lemongate-container) if startup or login fails.
 
 Use rootless Podman for these commands: container UID 0 maps to your unprivileged host account. Rootless Docker uses the same commands with `docker` in place of `podman`; omit `,Z` on hosts without SELinux. For rootful Docker, see the [non-root recipe](docs/usage.md#rootful-docker). Host networking is for native Linux. It does not require privileged mode or the container runtime socket.
 

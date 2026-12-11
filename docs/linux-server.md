@@ -1,0 +1,160 @@
+# Set up Lemonade on a Linux server
+
+Install and secure native Lemonade first, then [start LemonGate](../README.md#run-with-podman). Run the system-service commands below on your Lemonade server with administrative access. Run LemonGate’s rootless Podman commands as your normal user.
+
+## Choose the native package
+
+Use [upstream’s Linux guide](https://lemonade-server.ai/docs/guide/install/linux/) and its instructions for your distribution. Download packages only from the linked upstream release or package repository and check the selected release’s requirements.
+
+| Distribution | Native installation | Important difference |
+| --- | --- | --- |
+| [Ubuntu](https://lemonade-server.ai/docs/guide/install/ubuntu/) | Run `sudo add-apt-repository ppa:lemonade-team/stable`, then `sudo apt update`, then `sudo apt install lemonade-server`. | Upstream documents Ubuntu 24.04 LTS. Choose the PPA rather than the alternative Snap for this deployment. |
+| [Debian](https://lemonade-server.ai/docs/guide/install/debian/) | Download the matching Debian `.deb`, then `sudo apt install ./<downloaded-package>.deb`. | The Debian 13 package needs `libcpp-httplib0.41` from `trixie-backports`; follow upstream’s backports setup first. Do not substitute the Ubuntu PPA. |
+| [Fedora](https://lemonade-server.ai/docs/guide/install/fedora/) | Download the matching Fedora RPM, then `sudo dnf install ./<downloaded-package>.rpm`. | Upstream currently lists Fedora 43 and 44. Installing an fc44 RPM on Fedora 45 is a compatibility experiment, even if the daemon starts successfully. |
+| [Arch](https://lemonade-server.ai/docs/guide/install/arch/) | `sudo pacman -S lemonade-server` | The package provides both system and user units. Choose one; upstream says the service is not started automatically. |
+
+For the system-service deployment in this guide:
+
+```bash
+sudo systemctl enable --now lemond
+systemctl --no-pager status lemond
+```
+
+Native Lemonade can use host GPU drivers, downloaded inference runtimes and host Podman backends without nesting another container runtime inside its own container. Keep LemonGate in its separate rootless container. Native installation does not grant the Lemonade UI permission to run arbitrary privileged `apt` or `dnf` commands: follow the backend’s displayed setup instructions as the administrator when host packages are needed. See [container backend setup](https://lemonade-server.ai/docs/guide/configuration/container-backends/) for runtime, GPU and service-account requirements; a minimal server may still need Podman and `crun` installed.
+
+### Is Snap equivalent?
+
+The [server Snap manifest](https://github.com/lemonade-sdk/lemonade-server-snap/blob/main/snap/snapcraft.yaml) uses **strict confinement**, with GPU/network interfaces but no declared host Docker socket interface or bundled Podman runtime. [Snap confinement](https://snapcraft.io/docs/explanation/security/snap-confinement/) restricts access to host resources. Consequently, do not assume the UI can manage host Podman containers or install host packages from this Snap. It is a different boundary from Docker, but also introduces constraints for host backend management; use the native package for this deployment. Individual downloaded backends may work in Snap, subject to its interfaces and GPU support.
+
+The server Snap (`lemonade-server`) and desktop app Snap (`lemonade`) are separate packages. A working desktop app does not establish that its server has the host access needed for every backend.
+
+## Configure the native system service
+
+### 1. Find the configuration actually in use
+
+Inspect the installed unit and startup log before editing files:
+
+```bash
+systemctl show lemond -p FragmentPath -p User -p StateDirectory
+sudo journalctl -u lemond -b --no-pager | grep -F 'Config dir:'
+```
+
+Current upstream Debian/Ubuntu and Fedora packages use `/var/lib/lemonade/config.json` and run as `lemonade`. Older installations may use `/opt/var/lib/lemonade`; an executable at `/opt/bin/lemond` does not establish the configuration path. Use the logged directory, and inspect `systemctl cat lemond` locally if the log does not identify it. Avoid sharing environment files or unredacted unit output containing secrets. See [upstream configuration](https://lemonade-server.ai/docs/guide/configuration/).
+
+### 2. Set both service keys
+
+Choose two different, strong secrets, for example two separately generated values from `openssl rand -hex 32`. Create a root-readable environment file; the command below preserves an existing file:
+
+```bash
+sudo test -e /etc/lemond.keys.env || sudo install -m 600 /dev/null /etc/lemond.keys.env
+sudo chmod 600 /etc/lemond.keys.env
+sudoedit /etc/lemond.keys.env
+```
+
+Enter your actual values in the editor, replacing these placeholders:
+
+```ini
+LEMONADE_API_KEY=REPLACE_WITH_YOUR_REGULAR_KEY
+LEMONADE_ADMIN_API_KEY=REPLACE_WITH_A_DIFFERENT_ADMIN_KEY
+```
+
+Add this drop-in with `sudo systemctl edit lemond`:
+
+```ini
+[Service]
+EnvironmentFile=/etc/lemond.keys.env
+```
+
+This makes systemd pass the keys to the daemon. Exporting them in your login shell does not configure an already running system service. Upstream’s [packaged system unit](https://github.com/lemonade-sdk/lemonade/blob/v2026.50.10/data/lemond.service.in) also accepts `/etc/default/lemond`; the explicit drop-in above gives this guide one private file to maintain across native system packages. Keep any existing drop-in settings and avoid defining conflicting keys elsewhere.
+
+| Secret | Where it belongs |
+| --- | --- |
+| `LEMONADE_API_KEY` | Native service environment and your laptop harness. |
+| `LEMONADE_ADMIN_API_KEY` | Native service environment and LemonGate’s `secrets/lemonade-admin-key`, with exactly the same value. |
+| Browser password | Only LemonGate’s `secrets/portal-password`; choose a separate password. |
+
+Setting only the admin key leaves Lemonade’s regular API unauthenticated. Omitting the admin key makes it fall back to the regular key, removing the privilege separation. Both must be set to different values. These are environment variables, not JSON settings.
+
+### 3. Keep the listener local and allow the proxy origin
+
+Stop the service before manually editing its active `config.json`, so a running daemon cannot overwrite your changes:
+
+```bash
+sudo systemctl stop lemond
+# Use the directory identified in step 1; this is the current Debian/RPM path.
+sudoedit /var/lib/lemonade/config.json
+```
+
+Merge these settings into the existing JSON object, preserving other settings and file ownership. Replace the example origin with the same HTTPS hostname and port you will give LemonGate:
+
+```json
+{
+  "host": "127.0.0.1",
+  "port": 13305,
+  "allowed_origins": ["https://lemonade.home.arpa:8443"],
+  "broadcast": false
+}
+```
+
+Disabling discovery broadcasts is optional. Keep the listener local; do not solve a connection problem by binding Lemonade to `0.0.0.0`. Runtime arguments in your installed unit can override JSON, so check them if these settings do not take effect.
+
+```bash
+sudo systemctl daemon-reload
+sudo systemctl restart lemond
+systemctl --no-pager status lemond
+sudo ss -ltnp
+```
+
+Check that Lemonade and its backend/control ports listen only on loopback. Some versions report a separate WebSocket port such as 9000: verify its actual bind address, especially if the log reports a bind warning. LemonGate proxies WebSocket upgrades on the main upstream HTTP connection; do not open port 9000 to the LAN. Permit only LemonGate’s HTTPS port (8443 in these examples) through the server firewall for the intended LAN clients.
+
+### 4. Verify authentication before starting LemonGate
+
+These requests should both print `401`:
+
+```bash
+curl -sS -o /dev/null -w '%{http_code}\n' http://127.0.0.1:13305/v1/models
+curl -sS -o /dev/null -w '%{http_code}\n' \
+  -H 'Authorization: Bearer deliberately-invalid-key' \
+  http://127.0.0.1:13305/v1/models
+```
+
+Then check the real regular key without putting it into shell history or curl’s command-line arguments. These interactive commands use Bash:
+
+```bash
+read -rs -p 'Regular Lemonade key: ' key; echo
+printf 'header = "Authorization: Bearer %s"\n' "$key" |
+  curl --config - --fail-with-body http://127.0.0.1:13305/v1/models
+unset key
+```
+
+Expect a successful JSON response; an empty model list is fine. If either unauthenticated request succeeds, fix the native service environment before continuing. Loading `/` without a key only tests that the public HTML shell is available.
+
+## Other installation modes
+
+Do not apply system-service paths blindly to these installations:
+
+| Installation | Configuration and key setup |
+| --- | --- |
+| Native system unit, including Arch | Inspect the installed `lemond.service` and startup log. The explicit environment-file drop-in above works with a system unit; confirm the active JSON directory instead of assuming every distro shares the Debian/RPM path. |
+| Native user unit | Use `systemctl --user` and `journalctl --user`, without `sudo`. Upstream’s [user unit](https://github.com/lemonade-sdk/lemonade/blob/main/data/lemond-user.service.in) reads `%E/lemonade/lemond.conf` (`~/.config/lemonade/lemond.conf` by default) for environment variables. Inspect your packaged unit; a user drop-in can point to a private environment file in your home instead. |
+| Standalone `lemond` | Set the keys in the environment of the process you launch. The usual JSON location is `~/.config/lemonade/config.json`, unless explicit configuration-directory arguments change it. Running the CLI as root can select root’s configuration rather than your daemon’s. |
+| Server Snap | Use the Snap configuration keys below. Its daemon runs as `lemonade-server.daemon`, with persistent state under `/var/snap/lemonade-server/common`; inspect `sudo snap logs lemonade-server.daemon` for the active configuration directory. Native `/etc/default/lemond` settings do not configure this service. |
+
+Run only one Lemonade service on port 13305. For Snap specifically, the [environment wrapper](https://github.com/lemonade-sdk/lemonade-server-snap/blob/main/scripts/env-wrapper) accepts `lemonade-api-key` and `lemonade-admin-api-key` via `sudo snap set lemonade-server <setting>=<value>`. Set **both** to distinct values, then run `sudo snap restart lemonade-server.daemon` and repeat the authentication checks. Enter actual values privately; literal commands containing keys can be retained in shell history. The Snap daemon and interactive CLI can use different XDG paths, so confirm which JSON file the daemon reads before editing it. Prefer native packages for the host management workflow described above.
+
+## Check the LemonGate container
+
+Return to the [Podman instructions](../README.md#run-with-podman), using the native service’s admin key when creating LemonGate’s admin-key file. An arbitrary new key will not authenticate against Lemonade.
+
+Run these as the same normal user who created the container:
+
+```bash
+podman ps -a
+podman logs --tail 100 lemongate
+```
+
+A rootless Podman container belongs to that user’s Podman engine. `docker logs` uses a separate engine and may fail on Docker socket permissions; use `podman logs` for this container. Changing Docker group membership or using `sudo docker` does not fix that mismatch. Likewise, native Lemonade’s backend containers run as its service account and may not appear in your normal user’s `podman ps`.
+
+Before opening the browser, make sure the chosen hostname resolves to the server on your laptop. Export and trust the CA using the [trust guide](trust.md). If browser administration fails but the container is running, check that the two admin-key copies match and that Lemonade allows the exact browser origin, including `https://` and `:8443`. Read logs locally and redact secrets before sharing them. If the container has exited, inspect those logs before reinitialising or deleting state.
+
+A complete check needs browser login, an authenticated model-list request through LemonGate and a real harness request, plus rejection of missing/wrong keys through the proxy. Starting the daemon and container alone does not verify GPU backends, browser administration or inference on a new distro.
