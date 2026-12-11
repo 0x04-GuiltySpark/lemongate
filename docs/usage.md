@@ -163,4 +163,4 @@ Follow [upgrade and recovery](upgrades.md) for backup, replacement and rollback 
 
 The initial release is a Lemonade-only gateway. It does not install Lemonade, models, GPU runtimes or host packages. Browser/API behaviour depends on the supported Lemonade and AuthCrunch versions; unknown machine routes are denied rather than automatically exposed.
 
-Integration tests use controlled upstreams to verify routing, authentication boundaries and streams. Actual GitLab federation, model/backend installation, hardware-backed inference and each harness's complete deployment must be checked on the first real server. Screenshot placeholders are intentionally left for that deployment.
+Integration tests use controlled upstreams to verify routing, authentication boundaries and streams. Actual GitLab federation, model/backend installation, hardware-backed inference and each harness's complete deployment must be checked on the first real server. [Login and logout screenshots](screenshots/README.md) show the native UI; model/backend administration and harness captures are still to follow.

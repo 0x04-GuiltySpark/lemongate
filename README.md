@@ -36,7 +36,7 @@ Follow [upgrade and recovery](docs/upgrades.md) for backup, container replacemen
 | Diagnose startup, login or connection problems | [Troubleshooting](docs/troubleshooting.md) |
 | Understand API permissions and session limits | [Security model](docs/security.md) |
 
-[Screen captures](docs/screenshots/README.md) will follow the first real-server deployment. Real Lemonade/GPU and harness qualification is still in progress; see the release notes for tested scope.
+[See the login and logout menu](docs/screenshots/README.md) from a native Lemonade deployment. Real Lemonade/GPU and harness qualification is still in progress; see the release notes for tested scope.
 
 ## Development
 

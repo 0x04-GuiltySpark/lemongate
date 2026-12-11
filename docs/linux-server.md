@@ -39,11 +39,23 @@ Prefer native packages for host backend management:
 Inspect the installed unit and startup log before editing files:
 
 ```bash
-systemctl show lemond -p FragmentPath -p User -p StateDirectory
+systemctl show lemond -p FragmentPath -p User -p StateDirectory -p CacheDirectory
+getent passwd lemonade | cut -d: -f1,6
 sudo journalctl -u lemond -b --no-pager | grep -F 'Config dir:'
 ```
 
-Current upstream Debian/Ubuntu and Fedora packages use `/var/lib/lemonade/config.json` and run as `lemonade`. Older installations may use `/opt/var/lib/lemonade`; an executable at `/opt/bin/lemond` does not establish the configuration path. Use the logged directory, and inspect `systemctl cat lemond` locally if the log does not identify it. Avoid sharing environment files or unredacted unit output containing secrets. See [upstream configuration](https://lemonade-server.ai/docs/guide/configuration/).
+Current native Debian/Ubuntu and Fedora system services run as `lemonade`. **Configuration, backend downloads and the service account’s home are separate locations:**
+
+| Purpose | Location |
+| --- | --- |
+| Persistent JSON configuration | `/var/lib/lemonade/config.json`, selected by the unit’s `StateDirectory=lemonade`. |
+| Downloaded backend binaries/runtimes | `/var/cache/lemonade`, selected by `CacheDirectory=lemonade`. |
+| Default Hugging Face model cache | `<service-account-home>/.cache/huggingface/hub`. |
+| Default rootless Podman images/layers | `<service-account-home>/.local/share/containers`, unless container storage is configured elsewhere. |
+
+The [v2026.50.10 RPM installer](https://github.com/lemonade-sdk/lemonade/blob/v2026.50.10/src/cpp/postinst-rpm) creates the account with home `/opt/var/lib/lemonade`. Models and container layers can therefore remain under `/opt` while **`/var/lib/lemonade/config.json` is still the active config**. The [Debian installer](https://github.com/lemonade-sdk/lemonade/blob/v2026.50.10/contrib/debian/lemonade-server.postinst) instead uses `/var/lib/lemonade` as home and migrates the legacy home; do not assume that migration also happens on Fedora.
+
+Confirm the home with `getent` above and the config directory with the startup log. Explicit directory settings can override defaults. Do not move model caches or container storage just to match the config path. See [upstream configuration](https://lemonade-server.ai/docs/guide/configuration/). If the log does not identify the directory, inspect `systemctl cat lemond` locally; avoid sharing environment files or unredacted unit output containing secrets.
 
 ### 2. Set both service keys
 
