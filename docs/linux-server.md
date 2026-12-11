@@ -96,6 +96,7 @@ if [ -n "$DEFAULT_IFACE" ]; then
   SERVER_IP=$(ip -4 addr show dev "$DEFAULT_IFACE" | awk '/inet / {sub(/\/.*/, "", $2); print $2; exit}')
 fi
 printf '{\n  "host": "127.0.0.1",\n  "port": 13305,\n  "allowed_origins": ["https://%s:%s"' "$SERVER_NAME" "$HTTPS_PORT"
+printf ', "https://%s.local:%s", "https://%s.home.arpa:%s"' "$SERVER_NAME" "$HTTPS_PORT" "$SERVER_NAME" "$HTTPS_PORT"
 if [ -n "$SERVER_IP" ]; then
   printf ', "https://%s:%s"' "$SERVER_IP" "$HTTPS_PORT"
 fi
@@ -185,3 +186,74 @@ curl --cacert ./lemongate-root.crt \
 ```
 
 An unauthenticated root request should redirect to login. If the local test works but the laptop connection times out, check routing and the server’s active firewall zone. On Fedora, inspect `sudo firewall-cmd --get-active-zones` and permit the selected TCP port (8443 by default) in the zone covering the intended LAN, according to your access policy. Do not expose native Lemonade or backend ports. If the laptop reaches the site but reports an unknown issuer, enrol the exported public CA; a name mismatch means the URL and configured origin differ. Test from the laptop after fixing name resolution and trust. If it still fails, preserve the exact browser/curl error to distinguish DNS, timeout, TLS and application failures.
+
+## Avahi and local name resolution
+
+Avahi advertises the native server’s hostname in the `.local` mDNS domain. It normally makes `hostname.local` available on the same LAN, subject to client support, multicast delivery and firewall rules. It does not create a bare-name DNS record, a `.home.arpa` zone or arbitrary aliases such as `lemonade.hostname.local`. See the [Avahi configuration reference](https://github.com/avahi/avahi/blob/master/man/avahi-daemon.conf.5.xml.in) and [the home.arpa specification](https://www.rfc-editor.org/rfc/rfc8375). DNS resolution and LemonGate’s HTTPS certificate/site configuration are separate steps.
+
+Install Avahi using the [README commands](../README.md#optional-home-discovery-with-avahi). For a server installed from Snap or a standalone Lemonade binary, choose the package command for the underlying Linux distribution; do not install Avahi inside LemonGate’s container. Check the published name locally with `systemctl --no-pager status avahi-daemon`; if a name collision changes it, use the actual name and configure the matching LemonGate alias.
+
+### Firewall and laptop checks
+
+On a server using firewalld, inspect the active zones and select the one attached to your intended LAN. This example prompts for it rather than modifying an assumed default zone:
+
+```bash
+HTTPS_PORT=8443
+sudo firewall-cmd --get-active-zones
+read -r -p 'Firewall zone for the LAN interface: ' LAN_ZONE
+sudo firewall-cmd --permanent --zone="$LAN_ZONE" --add-service=mdns &&
+  sudo firewall-cmd --permanent --zone="$LAN_ZONE" --add-port="${HTTPS_PORT}/tcp" &&
+  sudo firewall-cmd --reload
+```
+
+For other firewalls, allow UDP 5353 multicast and the selected HTTPS TCP port on the intended LAN. Do not open native Lemonade/backend ports. Avahi does not bypass isolated guest Wi-Fi, VLAN boundaries or multicast filtering. Do not enable a multicast reflector as a routine workaround.
+
+Test from the **laptop**, entering the server hostname obtained during setup, not the laptop’s own hostname:
+
+```bash
+read -r -p 'Server short hostname: ' SERVER_NAME
+getent hosts "${SERVER_NAME}.local"
+```
+
+On Linux this tests the resolver applications normally use. `nslookup` usually queries unicast DNS and is not a portable mDNS test; a systemd-resolved stub can make it work on some installations. If resolution fails on a Linux laptop, check its resolver setup: Debian/Ubuntu offer `libnss-mdns`, Fedora and Arch offer `nss-mdns`; [Arch’s Avahi guide](https://wiki.archlinux.org/title/Avahi) explains NSS configuration and interactions with systemd-resolved. Use your distro’s supported mDNS path and preserve existing resolver settings. The client’s Avahi/resolved services and firewall also need to permit mDNS. macOS normally supplies Bonjour; other platforms and applications depend on their mDNS support.
+
+### Advertise only the LAN interface
+
+If lookup returns container-bridge addresses such as those on `docker0`, restrict Avahi’s interfaces in `/etc/avahi/avahi-daemon.conf`. Find the LAN interface using the default route, verifying it is the desired interface on multihomed/VPN hosts:
+
+```bash
+LAN_IFACE=$(ip -4 route show default | awk '{print $5; exit}')
+if [ -n "$LAN_IFACE" ]; then
+  printf 'Add under [server] in avahi-daemon.conf: allow-interfaces=%s\n' "$LAN_IFACE"
+fi
+sudoedit /etc/avahi/avahi-daemon.conf
+sudo systemctl restart avahi-daemon
+```
+
+Merge the printed `allow-interfaces=` setting into the existing `[server]` section. Do not replace the file or create a second section; preserve other settings. Retest from the laptop and check that returned addresses belong to the server’s reachable LAN interfaces. A successful lookup on the server alone is insufficient.
+
+### Add the names to an existing LemonGate installation
+
+The README’s fresh-init example includes the `.local` and `.home.arpa` aliases. Existing v0.2.0 installations can add them without reinitialising users or the CA. Use the same selected port, state volume and upgraded image, and run from the installation directory. The example rebuilds the alias list from the short name plus the optional default-interface IPv4; append any other existing custom aliases before applying it:
+
+```bash
+SERVER_NAME=$(hostname -s)
+HTTPS_PORT=8443
+IMAGE=ghcr.io/0x04-guiltyspark/lemongate:v0.2.0
+DEFAULT_IFACE=$(ip -4 route show default | awk '{print $5; exit}')
+SERVER_IP=
+if [ -n "$DEFAULT_IFACE" ]; then
+  SERVER_IP=$(ip -4 addr show dev "$DEFAULT_IFACE" | awk '/inet / {sub(/\/.*/, "", $2); print $2; exit}')
+fi
+ORIGIN_ARGS=(--origin "https://${SERVER_NAME}:${HTTPS_PORT}"
+  --alias "https://${SERVER_NAME}.local:${HTTPS_PORT}"
+  --alias "https://${SERVER_NAME}.home.arpa:${HTTPS_PORT}")
+if [ -n "$SERVER_IP" ]; then
+  ORIGIN_ARGS+=(--alias "https://${SERVER_IP}:${HTTPS_PORT}")
+fi
+podman stop lemongate &&
+  podman run --rm --network host -v lemongate-state:/state \
+    "$IMAGE" configure "${ORIGIN_ARGS[@]}"
+```
+
+Copy the printed URLs to native Lemonade’s `allowed_origins`, restart its service, then run `podman start lemongate`. Add a LAN DNS/hosts record for `.home.arpa` only if you want that URL; it will not resolve through Avahi alone. The public CA remains the same, and LemonGate issues certificates for the added names. Plain `configure --auto` replaces this list with the discovered short hostname/IP, so retain these explicit aliases when refreshing it.

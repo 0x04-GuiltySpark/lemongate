@@ -42,9 +42,23 @@ sudo systemctl restart lemond
 curl -sS -o /dev/null -w '%{http_code}\n' http://127.0.0.1:13305/v1/models
 ```
 
-Keep Lemonade on loopback and configure its `allowed_origins` to include both addresses selected below. See [the Linux setup guide](docs/linux-server.md#configure-the-native-system-service) for JSON paths, origin configuration and distro/user-service/Snap differences, and [upstream configuration](https://lemonade-server.ai/docs/guide/configuration/).
+Keep Lemonade on loopback and configure its `allowed_origins` to include the addresses selected below. See [the Linux setup guide](docs/linux-server.md#configure-the-native-system-service) for JSON paths, origin configuration and distro/user-service/Snap differences, and [upstream configuration](https://lemonade-server.ai/docs/guide/configuration/).
 
 Give the regular key to harnesses. Use the **same admin key** in LemonGate’s secret file below; typing a new key there does not configure native Lemonade. The browser password is a third secret. The two API keys are environment variables, not JSON properties.
+
+## Optional: home discovery with Avahi
+
+For home networks without router DNS records, install Avahi **on the server** to advertise `$(hostname -s).local` to mDNS-capable clients on the same LAN. Run only the line for your distribution:
+
+```bash
+sudo dnf install avahi && sudo systemctl enable --now avahi-daemon  # Fedora/RHEL
+sudo apt install avahi-daemon && sudo systemctl enable --now avahi-daemon  # Debian/Ubuntu
+sudo pacman -S avahi && sudo systemctl enable --now avahi-daemon  # Arch
+```
+
+For a server called `minerva`, use `https://minerva.local:8443` with the default port. The setup below configures certificates/sites for the short name, `.local`, `.home.arpa` and the detected IP. Avahi supplies **`.local` resolution only**: `.home.arpa` still needs LAN DNS or a hosts entry, and the bare hostname is not guaranteed to resolve. All addresses still require CA trust and login/API keys.
+
+Allow mDNS (UDP 5353) on the server’s LAN firewall zone, in addition to LemonGate’s HTTPS port. Clients must support mDNS and share a multicast-capable LAN; guest Wi-Fi/VLAN isolation may prevent it. See [Avahi setup and troubleshooting](docs/linux-server.md#avahi-and-local-name-resolution) for firewall commands, Linux client resolution, and excluding Docker/VPN interfaces from advertisements. LemonGate serves these names; it does not install Avahi or publish DNS records itself.
 
 ## Run with Podman
 
@@ -55,7 +69,7 @@ SERVER_NAME=$(hostname -s)
 HTTPS_PORT=8443
 ```
 
-The example passes the host’s name to the init container; LemonGate reads the default IPv4 interface directly through host networking. If no suitable IPv4 address is available, setup uses the hostname alone. For a server named `minerva`, the name URL is `https://minerva:8443`. Change `HTTPS_PORT` to another unprivileged port, such as 9443, before initialising. On multihomed/VPN hosts, check the detected IP and use [explicit origins](docs/usage.md#change-hostname-ip-or-port) if the default route selects the wrong network. Your laptop must resolve the server name through DNS or a hosts entry; IP access works independently. Use stable addresses or DHCP reservations.
+The example passes the host’s name to the init container; LemonGate reads the default IPv4 interface directly through host networking. If no suitable IPv4 address is available, setup uses the hostname URLs without an IP alias. For a server named `minerva`, the name URL is `https://minerva:8443`. Change `HTTPS_PORT` to another unprivileged port, such as 9443, before initialising. On multihomed/VPN hosts, check the detected IP and use [explicit origins](docs/usage.md#change-hostname-ip-or-port) if the default route selects the wrong network. Your laptop must resolve the server name through DNS or a hosts entry; IP access works independently. Use stable addresses or DHCP reservations.
 
 Create two private files without putting secrets in command history (use at least 16 characters for each secret):
 
@@ -76,11 +90,13 @@ podman run --rm --network host --hostname "$SERVER_NAME" \
   -v lemongate-state:/state \
   -v "$PWD/secrets:/secrets:ro,Z" \
   "$IMAGE" init --port "$HTTPS_PORT" \
+  --alias "https://${SERVER_NAME}.local:${HTTPS_PORT}" \
+  --alias "https://${SERVER_NAME}.home.arpa:${HTTPS_PORT}" \
   --admin-key-file /secrets/lemonade-admin-key \
   --password-file /secrets/portal-password
 ```
 
-Init prints the HTTPS addresses it saved. Add those addresses to native Lemonade’s `allowed_origins` and restart native Lemonade ([configuration steps](docs/linux-server.md#3-keep-the-listener-local-and-allow-the-proxy-origin)). Then start LemonGate:
+Init prints every HTTPS address it saved, including the two name aliases above. Add those addresses to native Lemonade’s `allowed_origins` and restart native Lemonade ([configuration steps](docs/linux-server.md#3-keep-the-listener-local-and-allow-the-proxy-origin)). Then start LemonGate:
 
 ```bash
 podman run -d --name lemongate --restart unless-stopped --network host \
