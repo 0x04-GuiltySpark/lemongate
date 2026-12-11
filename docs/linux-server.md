@@ -158,3 +158,20 @@ A rootless Podman container belongs to that user’s Podman engine. `docker logs
 Before opening the browser, make sure the chosen hostname resolves to the server on your laptop. Export and trust the CA using the [trust guide](trust.md). If browser administration fails but the container is running, check that the two admin-key copies match and that Lemonade allows the exact browser origin, including `https://` and `:8443`. Read logs locally and redact secrets before sharing them. If the container has exited, inspect those logs before reinitialising or deleting state.
 
 A complete check needs browser login, an authenticated model-list request through LemonGate and a real harness request, plus rejection of missing/wrong keys through the proxy. Starting the daemon and container alone does not verify GPU backends, browser administration or inference on a new distro.
+
+### Browser cannot reach the portal
+
+The origin chosen during `init` is the HTTPS hostname LemonGate serves, not just a label. If you used `https://lemonade.home.arpa:8443`, open that exact URL. Configure your LAN DNS or add a hosts-file entry on the **laptop** mapping the server’s LAN IP to `lemonade.home.arpa`. An IP URL does not match that hostname’s certificate/site; plain HTTP on 8443 is not supported.
+
+The startup messages `server running` and `certificate obtained successfully` confirm the listener and local certificate were created. `root certificate trust store installation disabled` is expected: a container cannot enrol the CA into your laptop’s trust store. Follow the [CA export and trust instructions](../README.md#trust-the-certificate). The disabled admin endpoint and HTTP redirects are intentional; the Caddy formatting warning alone does not prevent startup.
+
+On the server, test the configured hostname while forcing a loopback connection, without disabling certificate verification:
+
+```bash
+podman exec lemongate /usr/local/bin/lemongate export-ca > lemongate-root.crt
+curl --cacert ./lemongate-root.crt \
+  --resolve lemonade.home.arpa:8443:127.0.0.1 \
+  -I https://lemonade.home.arpa:8443/
+```
+
+An unauthenticated root request should redirect to login. If the local test works but the laptop connection times out, check routing and the server’s active firewall zone. On Fedora, inspect `sudo firewall-cmd --get-active-zones` and permit TCP 8443 in the zone covering the intended LAN, according to your access policy. Do not expose native Lemonade or backend ports. If the laptop reaches the site but reports an unknown issuer, enrol the exported public CA; a name mismatch means the URL and configured origin differ. Test from the laptop after fixing name resolution and trust. If it still fails, preserve the exact browser/curl error to distinguish DNS, timeout, TLS and application failures.

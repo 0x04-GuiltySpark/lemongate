@@ -102,9 +102,52 @@ Then use the README's normal image name and commands. The archive contains the s
 
 ## Back up and upgrade
 
-Back up the private state volume and secret files using access-controlled storage. They contain identity/session material and CA private keys. Do not upload a backup to GitHub.
+LemonGate does not update itself. Choose an explicit published release tag, read that release’s compatibility/migration notes, and use the [README upgrade commands](../README.md#upgrade-with-podman). Recreating the container with the same state and secret mounts retains users, configuration and the CA; normal certificate renewal does not require re-enrolling clients. Do not reinitialise state or prune the previous image before verification.
 
-Upgrade by selecting a new explicit image tag while retaining state. Keep the previous image and backup for rollback. Normal certificate renewal retains trust; intentional CA replacement requires re-enrolling clients using the trust guide.
+### Back up before replacement
+
+Run as the user who owns the rootless container, from the installation directory containing `secrets`. These commands are for the README’s named volume; adapt them for a bind-mounted state directory. Include any additional private files referenced by your configuration. Backups contain passwords, session material and CA private keys: keep them in access-controlled storage, never in GitHub.
+
+```bash
+umask 077
+BACKUP="$HOME/lemongate-backups/$(date -u +%Y%m%dT%H%M%SZ)"
+mkdir -p "$BACKUP" &&
+  podman inspect --format '{{.Image}}' lemongate > "$BACKUP/previous-image.txt" &&
+  podman stop lemongate &&
+  podman volume export --output "$BACKUP/state.tar" lemongate-state &&
+  tar -czf "$BACKUP/secrets.tar.gz" secrets &&
+  tar -tf "$BACKUP/state.tar" > /dev/null &&
+  tar -tzf "$BACKUP/secrets.tar.gz" > /dev/null &&
+  podman start lemongate
+```
+
+Continue only if every command succeeded. The backup is taken with the service stopped; if an export/check fails, resolve it before replacement and use `podman start lemongate` to resume the unchanged service. Store the backup location privately. These [Podman volume exports](https://docs.podman.io/en/latest/markdown/podman-volume-export.1.html) include the complete state, rather than only its JSON configuration.
+
+After replacement, check container logs, browser login, a valid harness request and rejection of a missing/wrong API key. Keep the backup and previous image until those checks pass. The native Lemonade service is upgraded separately using its distribution’s package procedure.
+
+### Rollback
+
+For an upgrade whose release notes explicitly confirm backward-compatible state, stop and remove the new container, then repeat the README’s `podman run` command using the image ID recorded in `previous-image.txt`. Reuse the same volume and secrets.
+
+If state was migrated, or compatibility is uncertain, restore the pre-upgrade snapshot to a **new volume**, preserving the failed state for diagnosis. Stop the new container first. Set `BACKUP` to the directory created above, then:
+
+```bash
+OLD_IMAGE=$(cat "$BACKUP/previous-image.txt")
+RESTORE_VOLUME="lemongate-restored-$(date -u +%Y%m%dT%H%M%SZ)"
+RESTORE_DIR="$BACKUP/restored"
+mkdir -m 700 "$RESTORE_DIR" &&
+  tar -xzf "$BACKUP/secrets.tar.gz" -C "$RESTORE_DIR" &&
+  podman stop lemongate &&
+  podman rm lemongate &&
+  podman volume create "$RESTORE_VOLUME" &&
+  podman volume import "$RESTORE_VOLUME" "$BACKUP/state.tar" &&
+  podman run -d --name lemongate --restart unless-stopped --network host \
+    -v "$RESTORE_VOLUME:/state" \
+    -v "$RESTORE_DIR/secrets:/secrets:ro,Z" \
+    "$OLD_IMAGE" run
+```
+
+Do not import the snapshot over a migrated volume: [Podman import merges files](https://docs.podman.io/en/latest/markdown/podman-volume-import.1.html), which can leave incompatible new files behind. The restored volume and secret directory become the active installation paths; use them in future replacement and backup commands. Keep the original state volume untouched until recovery is verified. Restoring the snapshot also restores its older users/session state; check any credentials rotated since that backup against native Lemonade before bringing access back into use.
 
 ## Compatibility limits
 

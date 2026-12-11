@@ -63,6 +63,24 @@ podman logs --tail 100 lemongate
 
 Use rootless Podman for these commands: container UID 0 maps to your unprivileged host account. Rootless Docker uses the same commands with `docker` in place of `podman`; omit `,Z` on hosts without SELinux. For rootful Docker, see the [non-root recipe](docs/usage.md#rootful-docker). Host networking is for native Linux. It does not require privileged mode or the container runtime socket.
 
+## Upgrade with Podman
+
+Upgrades are manual: choose a published tag from [Releases](https://github.com/0x04-GuiltySpark/lemongate/releases), read its upgrade notes, and [back up state and secrets](docs/usage.md#back-up-and-upgrade) first. Allow a short interruption. Run from the same directory as the original installation, as the same user, and replace `REPLACE_WITH_RELEASE_TAG` below with the chosen tag (for example `v0.1.0` is the initial release):
+
+```bash
+IMAGE=ghcr.io/0x04-guiltyspark/lemongate:REPLACE_WITH_RELEASE_TAG
+podman pull "$IMAGE" &&
+  podman stop lemongate &&
+  podman rm lemongate &&
+  podman run -d --name lemongate --restart unless-stopped --network host \
+    -v lemongate-state:/state \
+    -v "$PWD/secrets:/secrets:ro,Z" \
+    "$IMAGE" run
+podman logs --tail 100 lemongate
+```
+
+Keep the existing `lemongate-state` volume, secret files and mount paths; **do not run `init` again**. They preserve configuration, users and the CA. Check browser login and a harness request after upgrading. Keep the previous image and backup until these pass; see [rollback](docs/usage.md#rollback) if they fail.
+
 ## Trust the certificate
 
 Caddy creates the CA and renews server certificates automatically. Export the **public** root on the server:
