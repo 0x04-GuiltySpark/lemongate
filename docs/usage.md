@@ -10,7 +10,7 @@ tar -xzf lemongate_0.2.0_linux_amd64.tar.gz
 cd lemongate_0.2.0_linux_amd64
 ```
 
-Keep the three executables together. Create the private secret files as shown in the README, then initialise and run as an unprivileged account:
+Keep the three executables together. Create the [private secret files](install.md#2-create-secret-files), then initialise and run as an unprivileged account:
 
 ```bash
 HTTPS_PORT=8443
@@ -26,7 +26,7 @@ Use your preferred service supervisor for a persistent native installation. Neve
 
 ## Compose
 
-The checked-in `compose.yml` is a single-service example for native Linux. Adjust the public hostname during the one-time initialisation described in the README before starting:
+The checked-in `compose.yml` is a single-service example for native Linux. Adjust the public hostname during the one-time initialisation in the [installation guide](install.md) before starting:
 
 ```bash
 docker compose up -d
@@ -59,7 +59,7 @@ Add the appropriate SELinux label on Fedora. Keep state and secrets private; do 
 
 ## Change hostname, IP or port
 
-Upgrade the running installation to v0.2.0 or later first, then back up state as described below. Initialisation discovers addresses once and saves them; ordinary restarts do not silently add new interfaces or DHCP addresses. To refresh discovery or change the port while retaining users and CA:
+Upgrade the running installation to v0.2.0 or later first, then [back up state](upgrades.md#1-back-up). Initialisation discovers addresses once and saves them; ordinary restarts do not silently add new interfaces or DHCP addresses. To refresh discovery or change the port while retaining users and CA:
 
 ```bash
 SERVER_NAME=$(hostname -s)
@@ -71,7 +71,7 @@ podman stop lemongate &&
     "$IMAGE" configure --auto --port "$HTTPS_PORT"
 ```
 
-`--auto` replaces all saved aliases with the discovered short hostname and optional IP. To retain `.local`, `.home.arpa` or other custom names, use [explicit name reconfiguration](linux-server.md#add-the-names-to-an-existing-lemongate-installation) instead.
+`--auto` replaces all saved aliases with the discovered short hostname and optional IP. To retain `.local`, `.home.arpa` or other custom names, use [explicit name reconfiguration](networking.md#add-names-to-an-existing-installation) instead.
 
 `configure` refuses to write while LemonGate owns the runtime lock. Update native Lemonade’s `allowed_origins` and restart its service to match the new addresses, adjust the firewall and harness URLs, then run `podman start lemongate`. The existing container must already use the upgraded image. Validation and lock failures leave the previous configuration intact; inspect any reported I/O failure before restarting. Do not run `init` again.
 
@@ -87,7 +87,16 @@ podman run --rm --network host -v lemongate-state:/state \
   --alias "https://${SERVER_IP}:${HTTPS_PORT}"
 ```
 
-Run this with LemonGate stopped. Configure that derived DNS name on your LAN; it does not become resolvable just because it appears in the proxy configuration. `--alias` replaces the full alias list, so include every alias you want to retain. Omitting it retains aliases; `--clear-aliases` explicitly removes them. For a new installation, `init --origin ... --alias ...` accepts the same explicit address syntax. Do not combine `--port` with explicit origins; include ports in the URLs instead. Aliases require `--tls internal` (the default), and only configured addresses are served. Trust the existing public CA on clients; certificates for newly configured addresses are issued under that same CA.
+Run this with LemonGate stopped. Configure the DNS record on your LAN separately.
+
+| Option | Behaviour |
+| --- | --- |
+| `--alias` | Replaces the full alias list; include every alias to retain. |
+| No `--alias` | Keeps saved aliases. |
+| `--clear-aliases` | Removes saved aliases. |
+| Explicit `--origin`/`--alias` | Include ports in the URLs; do not combine with `--port`. |
+
+New installations accept the same explicit syntax with `init`. Aliases require internal TLS (the default). Clients keep trusting the same CA, which issues certificates for the new addresses.
 
 ## OAuth and configuration
 
@@ -115,7 +124,15 @@ Add this field to the private state's `config.json`, retaining the existing fiel
 
 For GitLab, select the `openid`, `email` and `profile` application scopes and use your numeric user ID as the subject string ([GitLab OIDC reference](https://docs.gitlab.com/integration/openid_connect_provider/)).
 
-For another OIDC provider, use `"driver": "generic"` and its issuer URL. Mount the client secret as a private file (at least 16 characters). Only explicitly allowed immutable OIDC subjects receive LemonGate administrator access. Use the subject (`sub`) for your account from the configured issuer, not an email address or username. GitLab is connected through its OIDC interface so the subject remains immutable; `allowed_emails` is rejected. Provider-supplied roles are discarded before LemonGate grants its own role. Verify member and nonmember logins against your provider before exposing the service. The callback, issuer and TLS certificates must match exactly. Local login remains available. Federation is tested against a signed synthetic OIDC issuer, including hostile email/role/origin claims. Real GitLab/provider qualification remains part of the first deployment.
+For another OIDC provider, use `"driver": "generic"` and its issuer URL.
+
+- Mount the client secret as a private file, at least 16 characters long.
+- Allow only your account’s immutable `sub` from that issuer. Email addresses/usernames are not accepted; `allowed_emails` is rejected.
+- Provider roles are discarded before LemonGate grants administrator access.
+- Match the callback, issuer and TLS certificates exactly. Local login remains available.
+- Verify allowed and unauthorised accounts before exposing provider login.
+
+Federation passes signed synthetic OIDC tests, including hostile email/role/origin claims. Real GitLab/provider qualification is still required.
 
 ## Container archive fallback
 
@@ -127,7 +144,7 @@ sha256sum --ignore-missing --check SHA256SUMS
 podman load -i lemongate_0.2.0_linux_amd64_image.tar.gz
 ```
 
-Then use the README's normal image name and commands. The archive contains the same versioned image, not a separate installation method.
+Then follow the [normal installation commands](install.md). The archive contains the same versioned image, not a separate installation method.
 
 ## Keys and sessions
 
@@ -139,52 +156,7 @@ Then use the README's normal image name and commands. The archive contains the s
 
 ## Back up and upgrade
 
-LemonGate does not update itself. Choose an explicit published release tag, read that release’s compatibility/migration notes, and use the [README upgrade commands](../README.md#upgrade-with-podman). Recreating the container with the same state and secret mounts retains users, configuration and the CA; normal certificate renewal does not require re-enrolling clients. Do not reinitialise state or prune the previous image before verification.
-
-### Back up before replacement
-
-Run as the user who owns the rootless container, from the installation directory containing `secrets`. These commands are for the README’s named volume; adapt them for a bind-mounted state directory. Include any additional private files referenced by your configuration. Backups contain passwords, session material and CA private keys: keep them in access-controlled storage, never in GitHub.
-
-```bash
-umask 077
-BACKUP="$HOME/lemongate-backups/$(date -u +%Y%m%dT%H%M%SZ)"
-mkdir -p "$BACKUP" &&
-  podman inspect --format '{{.Image}}' lemongate > "$BACKUP/previous-image.txt" &&
-  podman stop lemongate &&
-  podman volume export --output "$BACKUP/state.tar" lemongate-state &&
-  tar -czf "$BACKUP/secrets.tar.gz" secrets &&
-  tar -tf "$BACKUP/state.tar" > /dev/null &&
-  tar -tzf "$BACKUP/secrets.tar.gz" > /dev/null &&
-  podman start lemongate
-```
-
-Continue only if every command succeeded. The backup is taken with the service stopped; if an export/check fails, resolve it before replacement and use `podman start lemongate` to resume the unchanged service. Store the backup location privately. These [Podman volume exports](https://docs.podman.io/en/latest/markdown/podman-volume-export.1.html) include the complete state, rather than only its JSON configuration.
-
-After replacement, check container logs, browser login, a valid harness request and rejection of a missing/wrong API key. Keep the backup and previous image until those checks pass. The native Lemonade service is upgraded separately using its distribution’s package procedure.
-
-### Rollback
-
-For an upgrade whose release notes explicitly confirm backward-compatible state, stop and remove the new container, then repeat the README’s `podman run` command using the image ID recorded in `previous-image.txt`. Reuse the same volume and secrets.
-
-If state was migrated, or compatibility is uncertain, restore the pre-upgrade snapshot to a **new volume**, preserving the failed state for diagnosis. Stop the new container first. Set `BACKUP` to the directory created above, then:
-
-```bash
-OLD_IMAGE=$(cat "$BACKUP/previous-image.txt")
-RESTORE_VOLUME="lemongate-restored-$(date -u +%Y%m%dT%H%M%SZ)"
-RESTORE_DIR="$BACKUP/restored"
-mkdir -m 700 "$RESTORE_DIR" &&
-  tar -xzf "$BACKUP/secrets.tar.gz" -C "$RESTORE_DIR" &&
-  podman stop lemongate &&
-  podman rm lemongate &&
-  podman volume create "$RESTORE_VOLUME" &&
-  podman volume import "$RESTORE_VOLUME" "$BACKUP/state.tar" &&
-  podman run -d --name lemongate --restart unless-stopped --network host \
-    -v "$RESTORE_VOLUME:/state" \
-    -v "$RESTORE_DIR/secrets:/secrets:ro,Z" \
-    "$OLD_IMAGE" run
-```
-
-Do not import the snapshot over a migrated volume: [Podman import merges files](https://docs.podman.io/en/latest/markdown/podman-volume-import.1.html), which can leave incompatible new files behind. The restored volume and secret directory become the active installation paths; use them in future replacement and backup commands. Keep the original state volume untouched until recovery is verified. Restoring the snapshot also restores its older users/session state; check any credentials rotated since that backup against native Lemonade before bringing access back into use.
+Follow [upgrade and recovery](upgrades.md) for backup, replacement and rollback commands. Keep the state and secrets; do not reinitialise them.
 
 ## Compatibility limits
 

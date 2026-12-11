@@ -4,7 +4,13 @@ The CA certificate tells your laptop which server to trust. It is public and doe
 
 ## First laptop
 
-Export `lemongate-root.crt` on the server using the README command, then copy it using an already trusted SSH connection:
+On the server, export the **public** root:
+
+```bash
+podman exec lemongate /usr/local/bin/lemongate export-ca > lemongate-root.crt
+```
+
+Copy it to your laptop using an already trusted SSH connection:
 
 ```bash
 scp your-server:~/lemongate-root.crt ./lemongate-root.crt
@@ -12,6 +18,15 @@ openssl x509 -in lemongate-root.crt -noout -fingerprint -sha256
 ```
 
 Compare the fingerprint with a trusted server console. An authenticated download page is convenient once trust exists; it cannot authenticate the first connection on its own. Do not use `curl -k`, disable verification or install a certificate from an unverified server.
+
+## Connect a harness
+
+1. Open one of the HTTPS URLs printed during setup and log in as `admin`.
+2. Open **Connect a harness** for the CA fingerprint and API URL.
+3. Use the printed OpenAI-compatible URL ending in `/v1` as the harness base URL.
+4. Supply native `LEMONADE_API_KEY`, never `LEMONADE_ADMIN_API_KEY` or the browser password.
+
+The page uses whichever hostname/IP you opened. Both require CA trust; browser cookies remain separate per origin. Harness keys allow inference/discovery, including automatic model loading. Use browser administration for explicit model/backend management and MCP.
 
 ## Per-harness trust
 

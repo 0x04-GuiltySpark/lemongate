@@ -1,6 +1,6 @@
 # Set up Lemonade on a Linux server
 
-Install and secure native Lemonade first, then [start LemonGate](../README.md#run-with-podman). Run the system-service commands below on your Lemonade server with administrative access. Run LemonGate’s rootless Podman commands as your normal user.
+Install and secure native Lemonade first, then [install LemonGate](install.md). Run the system-service commands below on your Lemonade server with administrative access. Run LemonGate’s rootless Podman commands as your normal user.
 
 ## Choose the native package
 
@@ -20,13 +20,17 @@ sudo systemctl enable --now lemond
 systemctl --no-pager status lemond
 ```
 
-Native Lemonade can use host GPU drivers, downloaded inference runtimes and host Podman backends without nesting another container runtime inside its own container. Keep LemonGate in its separate rootless container. Native installation does not grant the Lemonade UI permission to run arbitrary privileged `apt` or `dnf` commands: follow the backend’s displayed setup instructions as the administrator when host packages are needed. See [container backend setup](https://lemonade-server.ai/docs/guide/configuration/container-backends/) for runtime, GPU and service-account requirements; a minimal server may still need Podman and `crun` installed.
+Prefer native Lemonade for direct access to host GPU drivers, downloaded runtimes and Podman backends. LemonGate can stay in its rootless container.
+
+Install host packages as the administrator when a backend requests them; the UI does not gain privileged `apt`/`dnf` access. See [container backend setup](https://lemonade-server.ai/docs/guide/configuration/container-backends/) for Podman, `crun`, GPU and service-account requirements.
 
 ### Is Snap equivalent?
 
-The [server Snap manifest](https://github.com/lemonade-sdk/lemonade-server-snap/blob/main/snap/snapcraft.yaml) uses **strict confinement**, with GPU/network interfaces but no declared host Docker socket interface or bundled Podman runtime. [Snap confinement](https://snapcraft.io/docs/explanation/security/snap-confinement/) restricts access to host resources. Consequently, do not assume the UI can manage host Podman containers or install host packages from this Snap. It is a different boundary from Docker, but also introduces constraints for host backend management; use the native package for this deployment. Individual downloaded backends may work in Snap, subject to its interfaces and GPU support.
+Prefer native packages for host backend management:
 
-The server Snap (`lemonade-server`) and desktop app Snap (`lemonade`) are separate packages. A working desktop app does not establish that its server has the host access needed for every backend.
+- The [server Snap](https://github.com/lemonade-sdk/lemonade-server-snap/blob/main/snap/snapcraft.yaml) is strictly confined. Its manifest declares GPU/network interfaces, but no host Docker socket interface or bundled Podman runtime.
+- [Confinement](https://snapcraft.io/docs/explanation/security/snap-confinement/) limits host access; do not assume the UI can manage host containers/packages. Downloaded backends depend on its interfaces and GPU support.
+- Server Snap `lemonade-server` and desktop Snap `lemonade` are separate packages. A working desktop app does not qualify every backend.
 
 ## Configure the native system service
 
@@ -151,111 +155,16 @@ Do not apply system-service paths blindly to these installations:
 | Standalone `lemond` | Set the keys in the environment of the process you launch. The usual JSON location is `~/.config/lemonade/config.json`, unless explicit configuration-directory arguments change it. Running the CLI as root can select root’s configuration rather than your daemon’s. |
 | Server Snap | Use the Snap configuration keys below. Its daemon runs as `lemonade-server.daemon`, with persistent state under `/var/snap/lemonade-server/common`; inspect `sudo snap logs lemonade-server.daemon` for the active configuration directory. Native `/etc/default/lemond` settings do not configure this service. |
 
-Run only one Lemonade service on port 13305. For Snap specifically, the [environment wrapper](https://github.com/lemonade-sdk/lemonade-server-snap/blob/main/scripts/env-wrapper) accepts `lemonade-api-key` and `lemonade-admin-api-key` via `sudo snap set lemonade-server <setting>=<value>`. Set **both** to distinct values, then run `sudo snap restart lemonade-server.daemon` and repeat the authentication checks. Enter actual values privately; literal commands containing keys can be retained in shell history. The Snap daemon and interactive CLI can use different XDG paths, so confirm which JSON file the daemon reads before editing it. Prefer native packages for the host management workflow described above.
+Run only one Lemonade service on port 13305.
 
-## Check the LemonGate container
+For the server Snap:
 
-Return to the [Podman instructions](../README.md#run-with-podman), entering the exact native `LEMONADE_ADMIN_API_KEY` value into `secrets/lemonade-admin-key`. Choose a new, separate password for LemonGate’s `admin` browser login when creating `secrets/portal-password`. An arbitrary new admin API key will not authenticate against Lemonade.
+1. Set distinct `lemonade-api-key` and `lemonade-admin-api-key` values with `sudo snap set lemonade-server <setting>=<value>` ([wrapper reference](https://github.com/lemonade-sdk/lemonade-server-snap/blob/main/scripts/env-wrapper)). Enter secrets privately; literal commands can remain in shell history.
+2. Run `sudo snap restart lemonade-server.daemon` and repeat the authentication checks.
+3. Confirm the daemon’s JSON path before editing; the interactive CLI can use different XDG paths.
 
-Run these as the same normal user who created the container:
+Prefer native packages for host backend management.
 
-```bash
-podman ps -a
-podman logs --tail 100 lemongate
-```
+## Next
 
-A rootless Podman container belongs to that user’s Podman engine. `docker logs` uses a separate engine and may fail on Docker socket permissions; use `podman logs` for this container. Changing Docker group membership or using `sudo docker` does not fix that mismatch. Likewise, native Lemonade’s backend containers run as its service account and may not appear in your normal user’s `podman ps`.
-
-Before opening the browser, make sure the chosen hostname resolves to the server on your laptop. Export and trust the CA using the [trust guide](trust.md). If browser administration fails but the container is running, check that the two admin-key copies match and that Lemonade allows the exact browser origin, including `https://` and the selected port. Read logs locally and redact secrets before sharing them. If the container has exited, inspect those logs before reinitialising or deleting state.
-
-A complete check needs browser login, an authenticated model-list request through LemonGate and a real harness request, plus rejection of missing/wrong keys through the proxy. Starting the daemon and container alone does not verify GPU backends, browser administration or inference on a new distro.
-
-### Browser cannot reach the portal
-
-Open one of the exact HTTPS addresses printed during `init`. Version 0.2.0 can serve its configured hostname and IP simultaneously, with certificates for each. An unconfigured hostname/IP is rejected; plain HTTP on the HTTPS port is unsupported. For name access, configure LAN DNS or a laptop hosts-file entry; IP access does not need DNS. The short name obtained with `hostname -s` on the server must resolve on the laptop too.
-
-The startup messages `server running` and `certificate obtained successfully` confirm the listener and local certificate were created. `root certificate trust store installation disabled` is expected: a container cannot enrol the CA into your laptop’s trust store. Follow the [CA export and trust instructions](../README.md#trust-the-certificate). The disabled admin endpoint and HTTP redirects are intentional; the Caddy formatting warning alone does not prevent startup.
-
-On the server, test the configured hostname while forcing a loopback connection, without disabling certificate verification:
-
-```bash
-SERVER_NAME=$(hostname -s)
-HTTPS_PORT=8443
-podman exec lemongate /usr/local/bin/lemongate export-ca > lemongate-root.crt
-curl --cacert ./lemongate-root.crt \
-  --resolve "${SERVER_NAME}:${HTTPS_PORT}:127.0.0.1" \
-  -I "https://${SERVER_NAME}:${HTTPS_PORT}/"
-```
-
-An unauthenticated root request should redirect to login. If the local test works but the laptop connection times out, check routing and the server’s active firewall zone. On Fedora, inspect `sudo firewall-cmd --get-active-zones` and permit the selected TCP port (8443 by default) in the zone covering the intended LAN, according to your access policy. Do not expose native Lemonade or backend ports. If the laptop reaches the site but reports an unknown issuer, enrol the exported public CA; a name mismatch means the URL and configured origin differ. Test from the laptop after fixing name resolution and trust. If it still fails, preserve the exact browser/curl error to distinguish DNS, timeout, TLS and application failures.
-
-## Avahi and local name resolution
-
-Avahi advertises the native server’s hostname in the `.local` mDNS domain. It normally makes `hostname.local` available on the same LAN, subject to client support, multicast delivery and firewall rules. It does not create a bare-name DNS record, a `.home.arpa` zone or arbitrary aliases such as `lemonade.hostname.local`. See the [Avahi configuration reference](https://github.com/avahi/avahi/blob/master/man/avahi-daemon.conf.5.xml.in) and [the home.arpa specification](https://www.rfc-editor.org/rfc/rfc8375). DNS resolution and LemonGate’s HTTPS certificate/site configuration are separate steps.
-
-Install Avahi using the [README commands](../README.md#optional-home-discovery-with-avahi). For a server installed from Snap or a standalone Lemonade binary, choose the package command for the underlying Linux distribution; do not install Avahi inside LemonGate’s container. Check the published name locally with `systemctl --no-pager status avahi-daemon`; if a name collision changes it, use the actual name and configure the matching LemonGate alias.
-
-### Firewall and laptop checks
-
-On a server using firewalld, inspect the active zones and select the one attached to your intended LAN. This example prompts for it rather than modifying an assumed default zone:
-
-```bash
-HTTPS_PORT=8443
-sudo firewall-cmd --get-active-zones
-read -r -p 'Firewall zone for the LAN interface: ' LAN_ZONE
-sudo firewall-cmd --permanent --zone="$LAN_ZONE" --add-service=mdns &&
-  sudo firewall-cmd --permanent --zone="$LAN_ZONE" --add-port="${HTTPS_PORT}/tcp" &&
-  sudo firewall-cmd --reload
-```
-
-For other firewalls, allow UDP 5353 multicast and the selected HTTPS TCP port on the intended LAN. Do not open native Lemonade/backend ports. Avahi does not bypass isolated guest Wi-Fi, VLAN boundaries or multicast filtering. Do not enable a multicast reflector as a routine workaround.
-
-Test from the **laptop**, entering the server hostname obtained during setup, not the laptop’s own hostname:
-
-```bash
-read -r -p 'Server short hostname: ' SERVER_NAME
-getent hosts "${SERVER_NAME}.local"
-```
-
-On Linux this tests the resolver applications normally use. `nslookup` usually queries unicast DNS and is not a portable mDNS test; a systemd-resolved stub can make it work on some installations. If resolution fails on a Linux laptop, check its resolver setup: Debian/Ubuntu offer `libnss-mdns`, Fedora and Arch offer `nss-mdns`; [Arch’s Avahi guide](https://wiki.archlinux.org/title/Avahi) explains NSS configuration and interactions with systemd-resolved. Use your distro’s supported mDNS path and preserve existing resolver settings. The client’s Avahi/resolved services and firewall also need to permit mDNS. macOS normally supplies Bonjour; other platforms and applications depend on their mDNS support.
-
-### Advertise only the LAN interface
-
-If lookup returns container-bridge addresses such as those on `docker0`, restrict Avahi’s interfaces in `/etc/avahi/avahi-daemon.conf`. Find the LAN interface using the default route, verifying it is the desired interface on multihomed/VPN hosts:
-
-```bash
-LAN_IFACE=$(ip -4 route show default | awk '{print $5; exit}')
-if [ -n "$LAN_IFACE" ]; then
-  printf 'Add under [server] in avahi-daemon.conf: allow-interfaces=%s\n' "$LAN_IFACE"
-fi
-sudoedit /etc/avahi/avahi-daemon.conf
-sudo systemctl restart avahi-daemon
-```
-
-Merge the printed `allow-interfaces=` setting into the existing `[server]` section. Do not replace the file or create a second section; preserve other settings. Retest from the laptop and check that returned addresses belong to the server’s reachable LAN interfaces. A successful lookup on the server alone is insufficient.
-
-### Add the names to an existing LemonGate installation
-
-The README’s fresh-init example includes the `.local` and `.home.arpa` aliases. Existing v0.2.0 installations can add them without reinitialising users or the CA. Use the same selected port, state volume and upgraded image, and run from the installation directory. The example rebuilds the alias list from the short name plus the optional default-interface IPv4; append any other existing custom aliases before applying it:
-
-```bash
-SERVER_NAME=$(hostname -s)
-HTTPS_PORT=8443
-IMAGE=ghcr.io/0x04-guiltyspark/lemongate:v0.2.0
-DEFAULT_IFACE=$(ip -4 route show default | awk '{print $5; exit}')
-SERVER_IP=
-if [ -n "$DEFAULT_IFACE" ]; then
-  SERVER_IP=$(ip -4 addr show dev "$DEFAULT_IFACE" | awk '/inet / {sub(/\/.*/, "", $2); print $2; exit}')
-fi
-ORIGIN_ARGS=(--origin "https://${SERVER_NAME}:${HTTPS_PORT}"
-  --alias "https://${SERVER_NAME}.local:${HTTPS_PORT}"
-  --alias "https://${SERVER_NAME}.home.arpa:${HTTPS_PORT}")
-if [ -n "$SERVER_IP" ]; then
-  ORIGIN_ARGS+=(--alias "https://${SERVER_IP}:${HTTPS_PORT}")
-fi
-podman stop lemongate &&
-  podman run --rm --network host -v lemongate-state:/state \
-    "$IMAGE" configure "${ORIGIN_ARGS[@]}"
-```
-
-Copy the printed URLs to native Lemonade’s `allowed_origins`, restart its service, then run `podman start lemongate`. Add a LAN DNS/hosts record for `.home.arpa` only if you want that URL; it will not resolve through Avahi alone. The public CA remains the same, and LemonGate issues certificates for the added names. Plain `configure --auto` replaces this list with the discovered short hostname/IP, so retain these explicit aliases when refreshing it.
+Continue with [LemonGate installation](install.md). For optional `.local` discovery, see [LAN names and Avahi](networking.md).
