@@ -118,7 +118,9 @@ Check that Lemonade and its backend/control ports listen only on loopback. Some 
 
 ### 4. Verify authentication before starting LemonGate
 
-These requests should both print `401`:
+After restarting, inspect `sudo systemctl --no-pager status lemond` and wait for `HTTP server listening` in the startup log. `active (running)` can appear before the socket is ready. An immediate connection refusal with curl status `000` is not an authentication failure: wait a few seconds and retry. If it persists, inspect `sudo journalctl -u lemond -n 50 --no-pager`.
+
+Once the listener is ready, these requests should both print `401`:
 
 ```bash
 curl -sS -o /dev/null -w '%{http_code}\n' http://127.0.0.1:13305/v1/models

@@ -34,13 +34,21 @@ Run `sudo systemctl edit lemond` and add:
 EnvironmentFile=/etc/lemond.keys.env
 ```
 
-Then apply it and check that an unauthenticated model request returns **401**:
+Apply it, then inspect the service status:
 
 ```bash
 sudo systemctl daemon-reload
 sudo systemctl restart lemond
+sudo systemctl --no-pager status lemond
+```
+
+Lemonade can take a few seconds to open its HTTP listener after restarting. Wait for the log message `HTTP server listening` before checking authentication; `active (running)` alone only confirms the process started. Then run this separately and expect **401**:
+
+```bash
 curl -sS -o /dev/null -w '%{http_code}\n' http://127.0.0.1:13305/v1/models
 ```
+
+If curl reports connection refused and `000` immediately after the restart, the listener may still be starting. Wait a few seconds and retry. If it persists, inspect `sudo journalctl -u lemond -n 50 --no-pager`. `000` is a connection failure, not an authentication result.
 
 Keep Lemonade on loopback and configure its `allowed_origins` to include the addresses selected below. See [the Linux setup guide](docs/linux-server.md#configure-the-native-system-service) for JSON paths, origin configuration and distro/user-service/Snap differences, and [upstream configuration](https://lemonade-server.ai/docs/guide/configuration/).
 
