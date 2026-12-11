@@ -52,7 +52,7 @@ If curl reports connection refused and `000` immediately after the restart, the 
 
 Keep Lemonade on loopback and configure its `allowed_origins` to include the addresses selected below. See [the Linux setup guide](docs/linux-server.md#configure-the-native-system-service) for JSON paths, origin configuration and distro/user-service/Snap differences, and [upstream configuration](https://lemonade-server.ai/docs/guide/configuration/).
 
-Give the regular key to harnesses. Use the **same admin key** in LemonGate’s secret file below; typing a new key there does not configure native Lemonade. The browser password is a third secret. The two API keys are environment variables, not JSON properties.
+Give `LEMONADE_API_KEY` to harnesses. Copy the **exact value of `LEMONADE_ADMIN_API_KEY`** from the native service configuration into LemonGate’s admin-key file below; do not generate a new key at that prompt. Choose a separate password for LemonGate’s browser login as `admin`; it is unrelated to either Lemonade API key and is not your Linux account password. The two API keys are environment variables, not JSON properties.
 
 ## Optional: home discovery with Avahi
 
@@ -81,11 +81,14 @@ The example passes the host’s name to the init container; LemonGate reads the 
 
 Create two private files without putting secrets in command history (use at least 16 characters for each secret):
 
+- `secrets/lemonade-admin-key`: enter the **same value as `LEMONADE_ADMIN_API_KEY`** in `/etc/lemond.keys.env` (or your native Lemonade service’s environment).
+- `secrets/portal-password`: choose a **new, separate password** for LemonGate’s browser user `admin`. You choose this password; do not reuse `LEMONADE_API_KEY` or `LEMONADE_ADMIN_API_KEY`.
+
 ```bash
 mkdir -p secrets
 chmod 700 secrets
-read -rs -p 'Lemonade admin key: ' value; printf '%s' "$value" > secrets/lemonade-admin-key; unset value; echo
-read -rs -p 'Browser login password: ' value; printf '%s' "$value" > secrets/portal-password; unset value; echo
+read -rs -p 'Existing LEMONADE_ADMIN_API_KEY value (same as native service): ' value; printf '%s' "$value" > secrets/lemonade-admin-key; unset value; echo
+read -rs -p 'Choose a new LemonGate browser password for admin: ' value; printf '%s' "$value" > secrets/portal-password; unset value; echo
 chmod 600 secrets/*
 podman volume create lemongate-state
 ```

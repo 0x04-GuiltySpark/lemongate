@@ -71,7 +71,7 @@ This makes systemd pass the keys to the daemon. Exporting them in your login she
 | --- | --- |
 | `LEMONADE_API_KEY` | Native service environment and your laptop harness. |
 | `LEMONADE_ADMIN_API_KEY` | Native service environment and LemonGate’s `secrets/lemonade-admin-key`, with exactly the same value. |
-| Browser password | Only LemonGate’s `secrets/portal-password`; choose a separate password. |
+| LemonGate browser password | Choose a new password for LemonGate’s browser user `admin` and store it in `secrets/portal-password`. It is unrelated to `LEMONADE_API_KEY`, `LEMONADE_ADMIN_API_KEY` and your Linux account password. |
 
 Setting only the admin key leaves Lemonade’s regular API unauthenticated. Omitting the admin key makes it fall back to the regular key, removing the privilege separation. Both must be set to different values. These are environment variables, not JSON settings.
 
@@ -155,7 +155,7 @@ Run only one Lemonade service on port 13305. For Snap specifically, the [environ
 
 ## Check the LemonGate container
 
-Return to the [Podman instructions](../README.md#run-with-podman), using the native service’s admin key when creating LemonGate’s admin-key file. An arbitrary new key will not authenticate against Lemonade.
+Return to the [Podman instructions](../README.md#run-with-podman), entering the exact native `LEMONADE_ADMIN_API_KEY` value into `secrets/lemonade-admin-key`. Choose a new, separate password for LemonGate’s `admin` browser login when creating `secrets/portal-password`. An arbitrary new admin API key will not authenticate against Lemonade.
 
 Run these as the same normal user who created the container:
 
