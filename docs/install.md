@@ -59,11 +59,11 @@ podman ps -a
 podman logs --tail 100 lemongate
 ```
 
-Test HTTPS on the **server** using one exact URL printed by init (IP or hostname):
+Wait for `serving initial configuration` and successful certificate creation in the logs. Then test HTTPS on the **server** using one exact URL printed by init (IP or hostname):
 
 ```bash
-podman exec lemongate /usr/local/bin/lemongate export-ca > lemongate-root.crt
-read -r -p 'HTTPS address printed by init: ' LEMONGATE_URL
+podman exec lemongate /usr/local/bin/lemongate export-ca > lemongate-root.crt &&
+read -r -p 'HTTPS address printed by init: ' LEMONGATE_URL &&
 curl -sS --fail-with-body --proto '=https' --cacert ./lemongate-root.crt \
   --connect-timeout 5 --max-time 10 "${LEMONGATE_URL%/}/ping/"
 ```

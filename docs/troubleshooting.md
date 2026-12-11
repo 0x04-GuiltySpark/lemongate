@@ -21,11 +21,11 @@ See [interactive setup](install.md#2-run-interactive-setup). Read logs locally a
 
 ## Check HTTPS reachability
 
-On the **server**, test an exact hostname/IP URL printed by init:
+Wait for logs to show `serving initial configuration` and successful certificate creation. If startup or CA export is still in progress, wait a few seconds and retry. On the **server**, test an exact hostname/IP URL printed by init:
 
 ```bash
-podman exec lemongate /usr/local/bin/lemongate export-ca > lemongate-root.crt
-read -r -p 'HTTPS address printed by init: ' LEMONGATE_URL
+podman exec lemongate /usr/local/bin/lemongate export-ca > lemongate-root.crt &&
+read -r -p 'HTTPS address printed by init: ' LEMONGATE_URL &&
 curl -sS --fail-with-body --proto '=https' --cacert ./lemongate-root.crt \
   --connect-timeout 5 --max-time 10 "${LEMONGATE_URL%/}/ping/"
 ```
