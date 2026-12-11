@@ -1,6 +1,6 @@
 services:
   lemongate:
-    image: ghcr.io/0x04-guiltyspark/lemongate:v0.3.5
+    image: ghcr.io/0x04-guiltyspark/lemongate:v0.3.6
     network_mode: host
     hostname: ${SERVER_NAME:?Set SERVER_NAME to the server hostname}
     restart: unless-stopped

@@ -127,7 +127,7 @@ func TestSessionAssetsRequireBrowserMode(t *testing.T) {
 func TestUnmatchedDocumentHeadPreservesCompleteBody(t *testing.T) {
 	for _, source := range []string{
 		"<html><body>No explicit head</body></html>",
-		"<html><head>" + strings.Repeat(" ", 64*1024) + "</head><body>Large head</body></html>",
+		strings.Repeat(" ", 64*1024) + "<html><head></head><body>Late head</body></html>",
 	} {
 		r := httptest.NewRequest("GET", "https://lemongate.test/", nil)
 		r = r.WithContext(context.WithValue(r.Context(), browserContextKey{}, true))
@@ -141,5 +141,24 @@ func TestUnmatchedDocumentHeadPreservesCompleteBody(t *testing.T) {
 		if err != nil || string(got) != source {
 			t.Fatal("unmatched or oversized head truncated the document", err)
 		}
+	}
+}
+
+func TestSessionMenuInjectedBeforeLargeInlineHead(t *testing.T) {
+	// Native Lemonade embeds more than 100 KiB of critical CSS in its head.
+	source := "<!doctype html><html><head><style>" + strings.Repeat(" ", 118*1024) + "</style></head><body>Chat</body></html>"
+	h, _ := setup(t, func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html")
+		io.WriteString(w, source)
+	})
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, documentRequest(h, "/"))
+	body := w.Body.String()
+	markup := `<script defer src="/_lemongate/session.js"></script>`
+	if w.Code != 200 || strings.Count(body, markup) != 1 || strings.Index(body, markup) > strings.Index(body, "<style>") {
+		t.Fatal("session script missing before large inline styles")
+	}
+	if strings.Replace(body, markup, "", 1) != source {
+		t.Fatal("injection altered the native document")
 	}
 }

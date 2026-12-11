@@ -18,7 +18,7 @@ var sessionStyles []byte
 
 type browserContextKey struct{}
 
-var documentHeadEnd = regexp.MustCompile(`(?i)</head\s*>`)
+var documentHeadStart = regexp.MustCompile(`(?i)<head(?:\s[^>]*)?>`)
 
 func browserDocument(r *http.Request) bool {
 	if r.Context().Value(browserContextKey{}) != true || r.Method != http.MethodGet || isWebSocket(r) || r.Header.Get("Range") != "" {
@@ -64,8 +64,9 @@ func injectSessionMenu(r *http.Response) error {
 	if err != nil || mediaType != "text/html" {
 		return nil
 	}
-	// Read only the document head, bounded to 64 KiB. The remaining body stays
-	// streamed, and non-document traffic never enters this path.
+	// Find the opening head within a bounded prefix. Native Lemonade embeds
+	// large inline styles, so waiting for </head> can exceed the prefix limit.
+	// The deferred script runs after parsing, while the rest stays streamed.
 	var prefix []byte
 	chunk := make([]byte, 512)
 	for len(prefix) < 64*1024 {
@@ -74,8 +75,8 @@ func injectSessionMenu(r *http.Response) error {
 		if err != nil && err != io.EOF {
 			return err
 		}
-		if location := documentHeadEnd.FindIndex(prefix); location != nil {
-			i := location[0]
+		if location := documentHeadStart.FindIndex(prefix); location != nil {
+			i := location[1]
 			markup := []byte(`<script defer src="/_lemongate/session.js"></script>`)
 			injected := make([]byte, 0, len(prefix)+len(markup))
 			injected = append(injected, prefix[:i]...)
