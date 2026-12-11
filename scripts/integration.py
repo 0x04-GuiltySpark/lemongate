@@ -132,14 +132,14 @@ def main():
                     urllib.request.HTTPSHandler(context=ctx),
                 )
 
-                def request(path, form=None, headers=None):
+                def request(path, form=None, headers=None, client=opener):
                     h = {"Origin": origin, "Referer": origin + "/auth/"}
                     h.update(headers or {})
                     data = (
                         None if form is None else urllib.parse.urlencode(form).encode()
                     )
                     try:
-                        response = opener.open(
+                        response = client.open(
                             urllib.request.Request(origin + path, data=data, headers=h),
                             timeout=5,
                         )
@@ -230,8 +230,52 @@ def main():
                 payload = json.loads(
                     base64.urlsafe_b64decode(token.value.split(".")[1] + "===")
                 )
-                assert 0 < payload["exp"] - payload["iat"] <= 300, (
+                assert 11 * 3600 <= payload["exp"] - payload["iat"] <= 12 * 3600, (
                     "unexpected access-token lifetime"
+                )
+                assert (
+                    token.expires is not None
+                    and 11 * 3600 <= token.expires - time.time() <= 12 * 3600
+                )
+                second_jar = http.cookiejar.CookieJar()
+                second_browser = urllib.request.build_opener(
+                    urllib.request.ProxyHandler({}),
+                    urllib.request.HTTPCookieProcessor(second_jar),
+                    urllib.request.HTTPSHandler(context=ctx),
+                )
+                _, second_body, _ = request(
+                    "/auth/login",
+                    {"username": "gate-owner", "realm": "local"},
+                    client=second_browser,
+                )
+                second_sandbox = (
+                    re.search(rb'name="sandbox_id"[^>]*value="([^"]+)"', second_body)
+                    .group(1)
+                    .decode()
+                )
+                second_action = (
+                    re.search(rb'action="([^"]+/password-auth)"', second_body)
+                    .group(1)
+                    .decode()
+                )
+                assert (
+                    request(
+                        second_action,
+                        {"secret": password, "sandbox_id": second_sandbox},
+                        client=second_browser,
+                    )[0]
+                    == 200
+                )
+                second_token = next(
+                    cookie
+                    for cookie in second_jar
+                    if cookie.name == "AUTHP_ACCESS_TOKEN"
+                )
+                assert second_token.value != token.value, (
+                    "browsers reused one session token"
+                )
+                assert request("/_lemongate/connect")[0] == 200, (
+                    "second login invalidated first browser"
                 )
                 status, body, _ = request("/_lemongate/connect")
                 assert status == 200 and admin.encode() not in body
@@ -295,6 +339,9 @@ def main():
                 assert not any(cookie.name == "AUTHP_ACCESS_TOKEN" for cookie in jar), (
                     "logout retained access cookie"
                 )
+                assert (
+                    request("/_lemongate/connect", client=second_browser)[0] == 200
+                ), "logout invalidated a different browser"
                 status, body, _ = request("/", headers={"Accept": "text/html"})
                 assert status == 200 and b"data-local-auto" in body
                 assert b"/_lemongate/session.js" not in body, (

@@ -76,7 +76,7 @@ func TestCaddyCredentialOrderAndBoundaries(t *testing.T) {
 	if machine < 0 || browser < machine {
 		t.Fatal("machine credentials can fall back to browser")
 	}
-	for _, want := range []string{"admin off", "max_header_size 8KB", "max_size 65536", "set token sources cookie", "disable auth redirect", "tls internal", "request_header -X-Lemongate-Mode", "unix//state/run/adapter.sock", "cookie guess domain disabled", "crypto default token lifetime 300"} {
+	for _, want := range []string{"admin off", "max_header_size 8KB", "max_size 65536", "set token sources cookie", "disable auth redirect", "tls internal", "request_header -X-Lemongate-Mode", "unix//state/run/adapter.sock", "cookie guess domain disabled", "crypto default token lifetime 43200", "cookie lifetime 43200"} {
 		if !strings.Contains(s, want) {
 			t.Fatalf("missing boundary %q", want)
 		}

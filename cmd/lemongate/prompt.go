@@ -150,7 +150,7 @@ func setupInteractive(ctx context.Context, state string, requested app.Config, p
 		oldAdmin, adminErr = app.ReadSecret(previous.AdminKeyFile)
 	}
 	keepAdmin := exists && adminErr == nil && app.ValidateAdminSecret(oldAdmin) == nil
-	adminLabel := "Existing native LEMONADE_ADMIN_API_KEY value"
+	adminLabel := "LEMONADE_ADMIN_API_KEY (use the same value in native Lemonade)"
 	if keepAdmin {
 		adminLabel += " (Enter to keep)"
 	} else if exists {
@@ -168,7 +168,7 @@ func setupInteractive(ctx context.Context, state string, requested app.Config, p
 		if err = app.ValidateAdminSecret(admin); err == nil {
 			break
 		}
-		fmt.Fprintln(out, "LEMONADE_ADMIN_API_KEY must contain at least 16 non-whitespace characters on one line. If the native key is shorter, change it in native Lemonade first, then enter that exact new value here.")
+		fmt.Fprintln(out, "LEMONADE_ADMIN_API_KEY must contain at least 16 non-whitespace characters on one line. Choose a strong key now and use the same value in native Lemonade; for an existing service, update its key too if you change it here.")
 	}
 	oldPassword, passwordErr := "", error(nil)
 	if exists && previous.PasswordHash == "" {

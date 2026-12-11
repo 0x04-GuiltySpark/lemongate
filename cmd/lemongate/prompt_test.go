@@ -75,7 +75,7 @@ func TestInteractiveSetupRepromptsAndKeepsManagedCredentials(t *testing.T) {
 			t.Fatalf("secret flag at prompt %d is %v", i, secret)
 		}
 	}
-	if !strings.Contains(output.String(), "native Lemonade first") || !strings.Contains(output.String(), "did not match") {
+	if !strings.Contains(output.String(), "same value in native Lemonade") || !strings.Contains(output.String(), "did not match") {
 		t.Fatal("missing actionable validation")
 	}
 	if strings.Contains(output.String(), admin) || strings.Contains(output.String(), password) || strings.Contains(output.String(), "$2a$") {

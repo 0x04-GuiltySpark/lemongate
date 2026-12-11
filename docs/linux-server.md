@@ -1,6 +1,6 @@
 # Set up Lemonade on a Linux server
 
-Install and secure native Lemonade first, then [install LemonGate](install.md). Run the system-service commands below on your Lemonade server with administrative access. Run LemonGate’s rootless Podman commands as your normal user.
+First [initialise and start LemonGate](install.md#1-choose-credentials), choosing your two API keys and browser password. Then follow this guide to install native Lemonade with those same keys. Run the system-service commands below on your Lemonade server with administrative access. Run LemonGate’s rootless Podman commands as your normal user.
 
 ## Choose the native package
 
@@ -47,7 +47,7 @@ Current upstream Debian/Ubuntu and Fedora packages use `/var/lib/lemonade/config
 
 ### 2. Set both service keys
 
-Choose two different, strong secrets, for example two separately generated values from `openssl rand -hex 32`. Create a root-readable environment file; the command below preserves an existing file:
+Use the two API keys already chosen during LemonGate setup. Create a root-readable environment file; this preserves an existing file:
 
 ```bash
 sudo test -e /etc/lemond.keys.env || sudo install -m 600 /dev/null /etc/lemond.keys.env
@@ -83,14 +83,12 @@ Setting only the admin key leaves Lemonade’s regular API unauthenticated. Omit
 
 Configure **native Lemonade**, using the exact hostname/IP addresses saved by LemonGate. Keep the two API keys in `/etc/lemond.keys.env`; put the origin list in Lemonade’s `config.json`.
 
-For an existing running container, run this as your normal Podman user to **print the JSON settings to merge**:
+With LemonGate running from the previous setup steps, run this as your normal Podman user to **print all three JSON settings to merge**:
 
 ```bash
 LEMONADE_ORIGINS=$(podman exec lemongate /usr/local/bin/lemongate origins) &&
 printf '{\n  "host": "127.0.0.1",\n  "port": 13305,\n  "allowed_origins": "%s"\n}\n' "$LEMONADE_ORIGINS"
 ```
-
-On a first installation, use the same `Lemonade allowed_origins:` list printed by init before starting the container.
 
 The setting is **`"allowed_origins": "https://…,https://…"`**: one quoted comma-separated string. `LEMONADE_ALLOWED_ORIGINS=…` is environment-file syntax and must **not** be pasted into JSON. Use all saved addresses; avoid `*`.
 
@@ -112,7 +110,7 @@ sudo ss -ltnp
 
 Keep native Lemonade and backend/control listeners on loopback, including any separate WebSocket listener. Open only LemonGate’s HTTPS port to the LAN ([firewall guidance](troubleshooting.md#open-the-https-port)). Refresh the browser after Lemonade’s HTTP listener is ready. Repeat this step whenever you change LemonGate’s addresses or port.
 
-### 4. Verify authentication before starting LemonGate
+### 4. Verify native authentication
 
 After restarting, inspect `sudo systemctl --no-pager status lemond` and wait for `HTTP server listening` in the startup log. `active (running)` can appear before the socket is ready. An immediate connection refusal with curl status `000` is not an authentication failure: wait a few seconds and retry. If it persists, inspect `sudo journalctl -u lemond -n 50 --no-pager`.
 
@@ -160,3 +158,5 @@ Prefer native packages for host backend management.
 ## Next
 
 Continue with [LemonGate installation](install.md). For optional `.local` discovery, see [LAN names and Avahi](networking.md).
+
+Return to [Trust and connect](install.md#5-trust-and-connect) once the checks pass.

@@ -21,7 +21,7 @@ Continue only if every command succeeded. The backup is taken with the service s
 
 ## 2. Replace the container
 
-Choose a tag from [Releases](https://github.com/0x04-GuiltySpark/lemongate/releases) and read its migration notes. Replace `REPLACE_WITH_RELEASE_TAG` below, for example with `v0.3.4`:
+Choose a tag from [Releases](https://github.com/0x04-GuiltySpark/lemongate/releases) and read its migration notes. Replace `REPLACE_WITH_RELEASE_TAG` below, for example with `v0.3.5`:
 
 ```bash
 IMAGE=ghcr.io/0x04-guiltyspark/lemongate:REPLACE_WITH_RELEASE_TAG
@@ -37,6 +37,8 @@ podman logs --tail 100 lemongate
 Keep the state volume and any external mount paths. Upgrades do not require `init`; interactive init is available when you deliberately want to change setup. The saved users and CA remain in place; normal certificate renewal keeps existing client trust.
 
 ## 3. Verify
+
+After upgrading from v0.3.4 or earlier, log out and back in once to receive the twelve-hour browser session. Previously issued tokens keep their original expiry.
 
 - Check container logs and browser login.
 - Make a valid harness request.

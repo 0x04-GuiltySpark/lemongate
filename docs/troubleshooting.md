@@ -104,7 +104,7 @@ v0.3.2 selects the configured local account automatically and asks only for the 
 | Root trust-store installation disabled | Expected: the container cannot enrol trust on your laptop. |
 | Admin endpoint or HTTP redirects disabled | Intentional configuration. |
 | Caddyfile formatting warning | Cosmetic; this alone does not prevent startup. |
-| Native curl connection refused / `000` just after restart | [Wait for Lemonade’s HTTP listener](linux-server.md#4-verify-authentication-before-starting-lemongate), then retry. |
+| Native curl connection refused / `000` just after restart | [Wait for Lemonade’s HTTP listener](linux-server.md#4-verify-native-authentication), then retry. |
 
 Starting processes is only the first check: verify browser administration, a valid harness request, missing/wrong-key rejection and the actual GPU/backend workflow.
 
@@ -115,3 +115,7 @@ Allow **all** saved HTTPS addresses in native Lemonade’s `allowed_origins`, as
 ## “Portal application not enabled” or a broken login QR image
 
 Older releases displayed stock AuthCrunch links for account registration, recovery, support and a QR code containing the login URL. LemonGate deliberately blocks these unused routes; this message does not mean Lemonade is disabled. Upgrade to v0.3.2 or later for the branded login without those controls, then refresh the page. Enter the chosen browser password; open `/` to manage Lemonade.
+
+## Browser signs out after a few minutes
+
+v0.3.4 and earlier issued five-minute access tokens. Upgrade to v0.3.5 or later, then log out and back in once. New local sessions last twelve hours from sign-in, including unattended time, and independent browsers can stay signed in together. Logging out in one browser leaves the other signed in.

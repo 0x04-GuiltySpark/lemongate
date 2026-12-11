@@ -1,24 +1,26 @@
 # Install with rootless Podman
 
-Run these steps on the Linux server, as your normal user, in one Bash terminal. The container targets amd64; [binary bundles](usage.md#linux-binary-bundle) also support arm64.
+Run these steps on the Linux server, as your normal user, in one Bash terminal. Set up LemonGate first; native Lemonade comes in step 4. The container targets amd64; [binary bundles](usage.md#linux-binary-bundle) also support arm64.
 
-## 1. Prepare native Lemonade
+## 1. Choose credentials
 
-Complete [native Linux setup](linux-server.md) first:
+Choose and save these in your password manager before setup:
 
-- Bind Lemonade to `127.0.0.1:13305`.
-- Set distinct `LEMONADE_API_KEY` and `LEMONADE_ADMIN_API_KEY` values in its service environment.
-- Check status and wait for the listener; an anonymous `/v1/models` request must return **401**.
+| Credential | Use |
+| --- | --- |
+| `LEMONADE_API_KEY` | Regular key for native Lemonade and your harnesses. LemonGate does not store this key. |
+| `LEMONADE_ADMIN_API_KEY` | A different admin key; enter this exact value in LemonGate setup and native Lemonade’s environment file later. |
+| LemonGate browser password | A separate password, at least 16 characters, entered and confirmed during setup. |
 
-Optionally [install Avahi](networking.md#install-avahi-on-the-server) for `.local` discovery without router DNS.
+Generate each API key with your password manager or run `openssl rand -hex 32` twice. Each must be at least 16 non-whitespace characters. If Lemonade is already installed, reuse its existing keys; update its configuration too if you deliberately change them.
 
 ```bash
 SERVER_NAME=$(hostname -s)
 HTTPS_PORT=8443
-IMAGE=ghcr.io/0x04-guiltyspark/lemongate:v0.3.4
+IMAGE=ghcr.io/0x04-guiltyspark/lemongate:v0.3.5
 ```
 
-Change `HTTPS_PORT` before continuing to use another unprivileged port, such as 9443.
+Change `HTTPS_PORT` now to choose another unprivileged port, such as 9443. Optionally [install Avahi](networking.md#install-avahi-on-the-server) for `.local` discovery without router DNS.
 
 ## 2. Run interactive setup
 
@@ -30,26 +32,11 @@ podman run --rm -it --network host --hostname "$SERVER_NAME" \
   --alias "https://${SERVER_NAME}.home.arpa:${HTTPS_PORT}"
 ```
 
-The named state volume is created automatically if needed. Review the addresses and enter these secrets when prompted. Secret entry is hidden; invalid values prompt you to retry before anything is saved.
+Enter your chosen `LEMONADE_ADMIN_API_KEY` and browser password. Secret entry is hidden; invalid values prompt you to retry. Review the saved hostname/IP addresses and confirm. The volume is created automatically; no native Lemonade service is required yet.
 
-| Prompt | Value |
-| --- | --- |
-| Native `LEMONADE_ADMIN_API_KEY` | The **exact existing value** from native Lemonade, at least 16 non-whitespace characters. |
-| LemonGate browser password | A **new, separate password** for browser user `admin`, at least 16 characters; confirm it when asked. |
+LemonGate keeps the admin key privately in state and stores a browser password hash. No host `secrets` directory or `/secrets` mount is needed. Keep the state volume private and backed up. For unattended deployment, see [file-based setup](automation.md).
 
-If the native key is too short, change it on native Lemonade first, then enter that same value here. Harnesses use regular `LEMONADE_API_KEY`; neither API key is the browser password.
-
-LemonGate stores the admin credential privately inside the state volume and stores a browser password hash. No host `secrets` directory or `/secrets` mount is needed. Keep the state volume private and backed up. For unattended deployment, see [file-based setup](automation.md).
-
-Init prints the saved HTTPS URLs: the server name, optional default-interface IPv4, and the `.local`/`.home.arpa` aliases above. With no suitable IPv4, only name URLs are saved. Check the address on VPN/multihomed hosts; [explicit addresses](usage.md#change-hostname-ip-or-port) are also supported.
-
-## 3. Allow the addresses in Lemonade
-
-Copy the complete `Lemonade allowed_origins:` value printed by setup into native Lemonade’s `config.json` as a **quoted comma-separated string**, then restart its service ([JSON configuration](linux-server.md#3-keep-the-listener-local-and-allow-the-proxy-origin)).
-
-Permit the selected HTTPS TCP port through the LAN firewall. Keep native/backend ports on loopback. Avahi resolves `.local`; `.home.arpa` requires LAN DNS or hosts entries. See [networking](networking.md).
-
-## 4. Start LemonGate
+## 3. Start LemonGate
 
 ```bash
 podman run -d --name lemongate --restart unless-stopped --network host \
@@ -59,7 +46,7 @@ podman ps -a
 podman logs --tail 100 lemongate
 ```
 
-Wait for `serving initial configuration` and successful certificate creation in the logs. Then test HTTPS on the **server** using one exact URL printed by init (IP or hostname):
+Wait for `serving initial configuration` and successful certificate creation. Test one exact HTTPS URL printed by init, using its public CA:
 
 ```bash
 podman exec lemongate /usr/local/bin/lemongate export-ca > lemongate-root.crt &&
@@ -68,17 +55,26 @@ curl -sS --fail-with-body --proto '=https' --cacert ./lemongate-root.crt \
   --connect-timeout 5 --max-time 10 "${LEMONGATE_URL%/}/ping/"
 ```
 
-Expect `{"status":"ok"}` without a login. This checks LemonGate’s HTTPS listener, not native Lemonade or inference. For laptop timeouts after this succeeds, follow [firewall troubleshooting](troubleshooting.md#open-the-https-port).
+Expect `{"status":"ok"}`. This checks LemonGate only; the proxied Lemonade page will work after step 4. Permit the selected HTTPS TCP port through the LAN firewall ([troubleshooting](troubleshooting.md#open-the-https-port)). Use `podman logs`, not `docker logs`, for this container.
 
-Use the same user and Podman engine throughout. `docker logs` cannot inspect this container. [Troubleshooting](troubleshooting.md).
+## 4. Install and configure native Lemonade
+
+Follow [Linux server setup](linux-server.md):
+
+1. Install the native package for your distribution; skip installation if already present.
+2. Put the **same two API keys chosen in step 1** in `/etc/lemond.keys.env` and attach that file to `lemond` through its systemd override.
+3. Use the guide’s `podman exec lemongate ... origins` command to print all three JSON fields together: `host`, `port` and `allowed_origins`. Merge them into native Lemonade’s active `config.json`.
+4. Start/restart `lemond`, inspect its status and wait for the HTTP listener. Check that missing/wrong API keys return **401**.
+
+Keep native/backend ports on loopback. `.local` uses Avahi; `.home.arpa` needs LAN DNS or hosts entries ([networking](networking.md)).
 
 ## 5. Trust and connect
 
-[Export and trust the public CA](trust.md#first-laptop), then open a printed HTTPS URL and enter your chosen **LemonGate browser password**. The local account is selected automatically; no username entry is needed. Your Linux password and native API keys are separate credentials. If external sign-in is configured, choose **Use password** or the provider button.
+[Trust the public CA on your laptop](trust.md#first-laptop), then open a printed HTTPS URL and enter your browser password. The local account is selected automatically. Local browser sessions last **12 hours from sign-in**, including unattended time; different browsers can stay logged in independently.
 
-Sign-in opens Lemonade directly. Hover over the green corner to expand the leaf and reveal **Log out of LemonGate**, or click/tap to open the menu. Keyboard users can Tab to the leaf, press Enter to open its menu and Escape to close it.
+Hover over the green corner to expand the leaf and reveal **Log out of LemonGate**, or click/tap it. Keyboard users can Tab to the leaf, press Enter to open its menu and Escape to close it.
 
-Open `/_lemongate/connect` on the same HTTPS address for **Connect a harness**, with the API URL and CA instructions. Supply regular `LEMONADE_API_KEY` to the harness. [Harness setup](trust.md#connect-a-harness).
+Open `/_lemongate/connect` on the same HTTPS address for the CA fingerprint and API URL. Supply regular `LEMONADE_API_KEY` to your harness ([harness setup](trust.md#connect-a-harness)).
 
 ## Run setup again
 
@@ -90,13 +86,11 @@ podman stop lemongate
 podman start lemongate
 ```
 
-On reruns, Enter keeps current settings/credentials where available. Supplied flags update their settings; confirm the summary to save. CA, signing identity, other users and federation configuration are retained. Cancel before saving to leave existing configuration unchanged. Setup refuses to change state while the service runs.
-
-If upgrading an older installation, follow [migration](upgrades.md#migrate-from-external-secret-files) before removing its secret mount.
+Enter keeps current settings/credentials where available. Confirm to save; cancel to leave configuration unchanged. Users and CA are retained. If changing API keys or addresses, update native Lemonade to match. For older external secret mounts, follow [migration](upgrades.md#migrate-from-external-secret-files) before removing them.
 
 ## Deployment notes
 
-- `--port` controls host-network listeners; `-p` and image `EXPOSE` metadata do not change them.
-- Aliases use the default internal CA; browser sessions are separate per origin.
+- `--port` controls host-network listeners; `-p` does not change them.
+- Browser sessions are separate for each configured hostname/IP origin.
 - Rootless Podman maps container UID 0 to your normal host user. No privileged mode or runtime socket is required.
 - Other options: [rootful Docker](usage.md#rootful-docker), [Compose](usage.md#compose), [native binaries](usage.md#linux-binary-bundle).

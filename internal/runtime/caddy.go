@@ -64,11 +64,12 @@ func Caddyfile(state string, c Config, signing string) (string, error) {
   }
   %s
   authentication portal lemongate {
-   crypto default token lifetime 300
+   crypto default token lifetime 43200
    crypto key sign-verify %s
    enable identity store localdb
    %s
    cookie path /
+   cookie lifetime 43200
    cookie same site lax
    cookie insecure disabled
    cookie guess domain disabled

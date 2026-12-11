@@ -4,7 +4,7 @@ The normal [interactive setup](install.md#2-run-interactive-setup) needs only th
 
 | File | Content |
 | --- | --- |
-| `secrets/lemonade-admin-key` | Exact native `LEMONADE_ADMIN_API_KEY`, at least 16 non-whitespace characters. |
+| `secrets/lemonade-admin-key` | Chosen `LEMONADE_ADMIN_API_KEY` (use the same value in native Lemonade), at least 16 non-whitespace characters. |
 | `secrets/portal-password` | Separate initial browser password for `admin`, at least 16 characters. |
 
 Create the files through your secret manager or a private editor. Use directory mode 700 and file mode 600; each value occupies one line.
@@ -12,7 +12,7 @@ Create the files through your secret manager or a private editor. Use directory 
 ```bash
 SERVER_NAME=$(hostname -s)
 HTTPS_PORT=8443
-IMAGE=ghcr.io/0x04-guiltyspark/lemongate:v0.3.4
+IMAGE=ghcr.io/0x04-guiltyspark/lemongate:v0.3.5
 podman volume create lemongate-state
 podman run --rm --network host --hostname "$SERVER_NAME" \
   -v lemongate-state:/state -v "$PWD/secrets:/secrets:ro,Z" \
@@ -24,7 +24,7 @@ podman run -d --name lemongate --restart unless-stopped --network host \
   "$IMAGE" run
 ```
 
-Set native Lemonade’s `allowed_origins` from the init output before browser use. Remove `:Z` on hosts without SELinux.
+Next [install/configure native Lemonade](linux-server.md) with the same admin key, a different regular API key and the saved origin list before browser use. Remove `:Z` on hosts without SELinux.
 
 File-based init refuses an existing configuration, preventing unattended identity replacement. Use `configure` for address changes or [interactive migration](upgrades.md#migrate-from-external-secret-files) to move credentials into state. Retain external mounts while configuration references them, including any OIDC client-secret file.
 

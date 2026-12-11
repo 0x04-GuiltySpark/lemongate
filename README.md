@@ -12,9 +12,9 @@ Manage Lemonade through a browser login and connect harnesses using Lemonade’s
 
 Follow [the installation guide](docs/install.md), in order:
 
-1. Configure native Lemonade and its two API keys.
-2. Run interactive setup to enter credentials and review addresses.
-3. Allow the generated addresses, then start the container.
+1. Choose two API keys and a separate browser password.
+2. Initialise and start LemonGate.
+3. Install native Lemonade with those keys and the generated origin settings.
 4. Trust the CA and connect your browser or harness.
 
 Linux amd64 is supported by the container; [binary bundles](docs/usage.md#linux-binary-bundle) also include arm64. [Releases](https://github.com/0x04-GuiltySpark/lemongate/releases) contain checksummed downloads.
@@ -43,7 +43,7 @@ Follow [upgrade and recovery](docs/upgrades.md) for backup, container replacemen
 ```bash
 go test -race ./...
 go vet ./...
-scripts/release-build.sh v0.3.4
+scripts/release-build.sh v0.3.5
 ```
 
 LemonGate’s Go components use the standard library. Releases include pinned AuthCrunch and third-party licences; no model weights are bundled. LemonGate is MIT licensed.
