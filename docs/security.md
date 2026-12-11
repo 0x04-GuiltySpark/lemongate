@@ -2,6 +2,7 @@
 
 LemonGate protects remote access, not a compromised server or an attacker who already holds your credentials. Keep native Lemonade and backend listeners on loopback. Use a regular Lemonade API key plus a different server-only admin key.
 
+- `/ping` and `/ping/` intentionally expose only a constant HTTPS reachability response without login (GET/HEAD). They do not contact native Lemonade; all UI/API permissions below remain enforced.
 - Harness keys are forwarded unchanged for Lemonade to validate. An exact method/path policy limits them to inference and discovery; unknown routes and explicit management remain browser-only.
 - AuthCrunch authenticates browser administrators. Its access JWT lasts five minutes. Logout clears your browser cookie; a copied JWT can still work until expiry. Existing WebSockets are not revoked by deleting that cookie. Close administration tabs/connections when ending a session.
 - Interactive setup keeps the native admin key in a private state file and the browser password as a bcrypt hash. Reruns require the service to be stopped and preserve its identity/CA; protect the volume as carefully as any credential store.

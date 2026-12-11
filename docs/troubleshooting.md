@@ -19,31 +19,82 @@ podman logs --tail 100 lemongate
 
 See [interactive setup](install.md#2-run-interactive-setup). Read logs locally and redact secrets before sharing.
 
-## Browser cannot connect
+## Check HTTPS reachability
 
-Open a configured HTTPS URL, including its selected port. Plain HTTP on that port and unconfigured hostnames/IPs are rejected.
-
-First test on the **server**, using the hostname/port selected during setup:
+On the **server**, test an exact hostname/IP URL printed by init:
 
 ```bash
-SERVER_NAME=$(hostname -s)
-HTTPS_PORT=8443
 podman exec lemongate /usr/local/bin/lemongate export-ca > lemongate-root.crt
-curl --cacert ./lemongate-root.crt \
-  --resolve "${SERVER_NAME}:${HTTPS_PORT}:127.0.0.1" \
-  -I "https://${SERVER_NAME}:${HTTPS_PORT}/"
+read -r -p 'HTTPS address printed by init: ' LEMONGATE_URL
+curl -sS --fail-with-body --proto '=https' --cacert ./lemongate-root.crt \
+  --connect-timeout 5 --max-time 10 "${LEMONGATE_URL%/}/ping/"
 ```
 
-Expect a redirect to login.
+Expect `{"status":"ok"}` and HTTP 200. `/ping` and `/ping/` accept GET/HEAD without login and return no credentials or backend details. Ping tests the gateway only; native Lemonade may still be unavailable.
 
-| Result on the laptop | Next step |
+Next, [copy the public CA to the laptop through trusted SSH](trust.md#first-laptop) and repeat the same curl command there, using its local CA file and the same URL. Do not use `-k`.
+
+| Result | Meaning / next step |
 | --- | --- |
-| Name cannot resolve | Check [LAN DNS, Avahi or hosts entries](networking.md). IP access needs no DNS. |
-| Timeout, but server test works | Check routing and the active LAN firewall zone permits the chosen HTTPS TCP port. |
-| Unknown certificate issuer | [Trust the exported public CA](trust.md#first-laptop). |
-| Certificate name mismatch | Use a hostname/IP configured in LemonGate. |
+| Server ping works, laptop times out | Check server/client firewall, routing, guest Wi-Fi isolation or VLAN rules. A local request does not test LAN ingress. |
+| Connection refused | Check the container is running and listening on the selected port (`sudo ss -ltnp`). |
+| Name lookup fails, IP ping works | Fix [DNS/Avahi/hosts resolution](networking.md). |
+| Unknown issuer / certificate mismatch | Trust the correct CA and use a configured address. This is a TLS issue, not proof of a firewall block. |
+| HTTP 421 | Use an address and port configured by init. |
+| Ping works but the UI/API fails | The gateway is reachable; check browser login, native keys and `allowed_origins`. |
 
-Keep native Lemonade/backend ports off the LAN. Preserve the exact browser/curl error if the problem continues.
+Plain HTTP on the HTTPS port is unsupported. Keep native Lemonade/backend ports off the LAN.
+
+## Open the HTTPS port
+
+Run the matching section on the **server**. Use the configured port, not necessarily 8443. Keep using the firewall manager already installed; do not disable the firewall or install a second manager to troubleshoot.
+
+### Fedora/RHEL: firewalld
+
+Select the zone covering the intended LAN interface/source:
+
+```bash
+HTTPS_PORT=8443
+sudo firewall-cmd --get-active-zones
+read -r -p 'Zone covering the LAN: ' LAN_ZONE
+sudo firewall-cmd --permanent --zone="$LAN_ZONE" --add-port="${HTTPS_PORT}/tcp" &&
+  sudo firewall-cmd --reload
+sudo firewall-cmd --zone="$LAN_ZONE" --query-port="${HTTPS_PORT}/tcp"
+```
+
+The query should print `yes`. Omitting `--zone` changes the default zone; that works only if it covers your LAN traffic. [firewalld reference](https://firewalld.org/documentation/man-pages/firewall-cmd.html).
+
+### Ubuntu/Debian: UFW, when active
+
+Check status, then allow the selected port from your actual LAN subnet:
+
+```bash
+HTTPS_PORT=8443
+sudo ufw status verbose
+read -r -p 'Allowed LAN subnet in CIDR notation: ' LAN_CIDR
+sudo ufw allow proto tcp from "$LAN_CIDR" to any port "$HTTPS_PORT"
+sudo ufw status numbered
+```
+
+For example, enter your real subnet in the form `192.168.1.0/24`. The allow rule applies immediately when UFW is active. An inactive UFW is not blocking the connection; investigate the active rules before enabling anything. Preserve SSH access. [Ubuntu firewall reference](https://ubuntu.com/server/docs/how-to/security/firewalls/).
+
+### Debian/Arch: other firewall managers
+
+Debian commonly uses nftables; Arch installations choose their firewall manager. Use the firewalld/UFW section above if that is already managing the host.
+
+For a directly managed nftables ruleset:
+
+```bash
+sudo nft list ruleset
+```
+
+Find the existing input chain. In its maintained configuration (commonly `/etc/nftables.conf`), allow the selected HTTPS TCP port on the intended LAN before a final drop/reject. Preserve existing SSH and established-connection rules; table/chain names and policy differ between installations. Check syntax with `sudo nft -c -f /etc/nftables.conf`, then apply using the existing firewall service. Do not flush the ruleset. [Debian nftables](https://wiki.debian.org/nftables/), [Arch firewall guidance](https://wiki.archlinux.org/title/Netfilter).
+
+After changing rules, repeat ping **from the laptop**. If it still times out, check network routing, client firewall and Wi-Fi/VLAN isolation. `.local` discovery may separately need mDNS UDP 5353 ([networking guide](networking.md)).
+
+## Username or email at login
+
+Enter **`admin`** by default, then the separate browser password chosen in setup. AuthCrunch uses a generic username/email form; LemonGate creates the default account for you. No email configuration is required. A custom `--username` is printed during setup; use that instead when configured.
 
 ## Startup messages
 

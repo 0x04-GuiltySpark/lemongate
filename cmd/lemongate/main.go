@@ -114,6 +114,7 @@ func run(args []string) error {
 			return err
 		}
 		fmt.Println("Initialised LemonGate. Keep the state directory and secret files private.")
+		fmt.Println("Browser login username:", c.Username)
 		for _, value := range c.Origins() {
 			fmt.Println("HTTPS address:", value)
 		}

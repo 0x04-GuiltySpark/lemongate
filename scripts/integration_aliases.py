@@ -3,6 +3,7 @@
 import contextlib
 import http.cookiejar
 import http.server
+import json
 import re
 import secrets
 import socket
@@ -140,7 +141,7 @@ def check_aliases(binaries):
                     for jar in jars
                 ]
 
-                def request(index, path, form=None, headers=None):
+                def request(index, path, form=None, headers=None, method=None):
                     origin = origins[index]
                     h = {"Origin": origin, "Referer": origin + "/auth/"}
                     h.update(headers or {})
@@ -149,7 +150,9 @@ def check_aliases(binaries):
                     )
                     try:
                         response = openers[index].open(
-                            urllib.request.Request(origin + path, data=data, headers=h),
+                            urllib.request.Request(
+                                origin + path, data=data, headers=h, method=method
+                            ),
                             timeout=5,
                         )
                     except urllib.error.HTTPError as error:
@@ -178,6 +181,32 @@ def check_aliases(binaries):
                     assert final_url.startswith(origin + "/"), (
                         "portal redirected an alias to the primary origin"
                     )
+                    before_ping = len(seen)
+                    for ping_path in ("/ping", "/ping/"):
+                        status, body, headers, final_url = request(index, ping_path)
+                        assert status == 200 and json.loads(body) == {"status": "ok"}
+                        assert final_url == origin + ping_path, (
+                            "ping redirected to login"
+                        )
+                        assert headers.get("Cache-Control") == "no-store"
+                        assert headers.get_content_type() == "application/json"
+                        assert "Set-Cookie" not in headers
+                        head_status, head_body, _, _ = request(
+                            index, ping_path, method="HEAD"
+                        )
+                        assert head_status == 200 and head_body == b""
+                        status, _, headers, _ = request(index, ping_path, form={})
+                        assert status == 405 and headers.get("Allow") == "GET, HEAD"
+                    assert len(seen) == before_ping, "ping contacted native Lemonade"
+                    assert (
+                        request(
+                            index,
+                            "/ping/extra",
+                            method="POST",
+                            headers={"Authorization": "Bearer wrong"},
+                        )[0]
+                        == 403
+                    )
                     hostile_forwarding = {
                         "Forwarded": 'for=192.0.2.1;host="unconfigured.invalid";proto=http',
                         "X-Forwarded-Host": "unconfigured.invalid",
@@ -192,7 +221,7 @@ def check_aliases(binaries):
                         "anonymous alias browser did not reach its own login page"
                     )
                     wrong_port_host = urllib.parse.urlsplit(origin).hostname + ":1"
-                    for path in ("/auth/", "/_lemongate/connect"):
+                    for path in ("/auth/", "/_lemongate/connect", "/ping/"):
                         status, _, _, _ = request(
                             index, path, headers={"Host": wrong_port_host}
                         )

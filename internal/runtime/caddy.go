@@ -107,6 +107,21 @@ func Caddyfile(state string, c Config, signing string) (string, error) {
   request_header -X-Forwarded-Proto
   request_header -X-Forwarded-Port
   request_header -X-Forwarded-For
+  @ping path /ping /ping/
+  handle @ping {
+   route {
+    @ping_read method GET HEAD
+    handle @ping_read {
+     header Content-Type application/json
+     header Cache-Control no-store
+     respond "{\"status\":\"ok\"}" 200
+    }
+    handle {
+     header Allow "GET, HEAD"
+     respond "Method not allowed" 405
+    }
+   }
+  }
   @machine header Authorization *
   handle @machine {
    request_header X-Lemongate-Mode api
