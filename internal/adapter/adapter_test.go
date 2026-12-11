@@ -26,6 +26,10 @@ const native = "native-lemonade-secret"
 
 func setup(t *testing.T, upstream http.HandlerFunc) (*Handler, string) {
 	t.Helper()
+	return setupAliases(t, upstream, nil)
+}
+func setupAliases(t *testing.T, upstream http.HandlerFunc, aliases []string) (*Handler, string) {
+	t.Helper()
 	s := httptest.NewServer(upstream)
 	t.Cleanup(s.Close)
 	d := t.TempDir()
@@ -36,7 +40,7 @@ func setup(t *testing.T, upstream http.HandlerFunc) (*Handler, string) {
 	cert := &x509.Certificate{SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: "Test root"}, IsCA: true, BasicConstraintsValid: true, KeyUsage: x509.KeyUsageCertSign, NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().Add(time.Hour)}
 	b, _ := x509.CreateCertificate(rand.Reader, cert, cert, &priv.PublicKey, priv)
 	os.WriteFile(ca, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: b}), 0600)
-	h, e := New(Config{Upstream: s.URL, Origin: "https://lemongate.test:8443", AdminKeyFile: key, CAFile: ca})
+	h, e := New(Config{Upstream: s.URL, Origin: "https://lemongate.test:8443", Aliases: aliases, AdminKeyFile: key, CAFile: ca})
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -45,6 +49,7 @@ func setup(t *testing.T, upstream http.HandlerFunc) (*Handler, string) {
 }
 func request(h *Handler, method, p, mode, auth, origin string) *httptest.ResponseRecorder {
 	r := httptest.NewRequest(method, p, nil)
+	r.Host = strings.TrimPrefix(h.origin, "https://")
 	if mode != "" {
 		r.Header.Set("X-Lemongate-Mode", mode)
 	}
@@ -79,6 +84,7 @@ func TestNativeKeyPassesWithoutGatewayIdentity(t *testing.T) {
 		protected(w, r)
 	})
 	r := httptest.NewRequest("GET", "/v1/models", nil)
+	r.Host = "lemongate.test:8443"
 	r.Header.Set("X-Lemongate-Mode", "api")
 	r.Header.Set("Authorization", "Bearer "+native)
 	r.Header.Set("Cookie", "gateway=privileged")
@@ -184,6 +190,7 @@ func TestHeaderAmbiguityAndRedirects(t *testing.T) {
 		w.WriteHeader(302)
 	})
 	r := httptest.NewRequest("GET", "/v1/models", nil)
+	r.Host = "lemongate.test:8443"
 	r.Header.Set("X-Lemongate-Mode", "api")
 	r.Header.Add("Authorization", "Bearer "+native)
 	r.Header.Add("Authorization", "Bearer other")
@@ -217,6 +224,7 @@ func TestStreamingFlushAndCancellation(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	r, _ := http.NewRequestWithContext(ctx, "POST", s.URL+"/v1/chat/completions", strings.NewReader(`{}`))
+	r.Host = "lemongate.test:8443"
 	r.Header.Set("X-Lemongate-Mode", "api")
 	r.Header.Set("Authorization", "Bearer "+native)
 	res, e := http.DefaultClient.Do(r)
@@ -328,5 +336,148 @@ func TestWebSocketCredentialBoundary(t *testing.T) {
 				t.Fatalf("tunnel: %q %v", b, e)
 			}
 		})
+	}
+}
+
+func TestAliasesKeepBrowserAndMachineRequestsOnTheirOwnOrigin(t *testing.T) {
+	const primary = "https://lemongate.test:8443"
+	const alias = "https://192.0.2.10:9443"
+	type forwarded struct{ host, origin, key, internalHeader string }
+	seen := make(chan forwarded, 8)
+	h, _ := setupAliases(t, func(w http.ResponseWriter, r *http.Request) {
+		key := r.Header.Get("Authorization")
+		if key == "" {
+			w.WriteHeader(401)
+			return
+		}
+		seen <- forwarded{r.Host, r.Header.Get("Origin"), key, r.Header.Get("X-Lemongate-Origin")}
+		io.WriteString(w, "accepted")
+	}, []string{alias})
+	for _, selected := range []string{primary, alias} {
+		t.Run(selected, func(t *testing.T) {
+			for _, mode := range []string{"browser", "api"} {
+				method, target, key := "POST", "/internal/set", ""
+				expectedKey := "Bearer " + admin
+				if mode == "api" {
+					method, target, key = "GET", "/v1/models", "Bearer "+native
+					expectedKey = key
+				}
+				r := httptest.NewRequest(method, target, nil)
+				r.Host = strings.TrimPrefix(selected, "https://")
+				r.Header.Set("X-Lemongate-Mode", mode)
+				r.Header.Set("X-Lemongate-Origin", selected)
+				r.Header.Set("Origin", selected)
+				if key != "" {
+					r.Header.Set("Authorization", key)
+				}
+				w := httptest.NewRecorder()
+				h.ServeHTTP(w, r)
+				if w.Code != 200 {
+					t.Fatalf("%s: %d %s", mode, w.Code, w.Body.String())
+				}
+				got := <-seen
+				if got.host != r.Host || got.origin != selected || got.key != expectedKey || got.internalHeader != "" {
+					t.Fatalf("wrong forwarding boundary: %+v", got)
+				}
+			}
+			r := httptest.NewRequest("GET", "/_lemongate/connect", nil)
+			r.Host = strings.TrimPrefix(selected, "https://")
+			r.Header.Set("X-Lemongate-Mode", "browser")
+			r.Header.Set("X-Lemongate-Origin", selected)
+			w := httptest.NewRecorder()
+			h.ServeHTTP(w, r)
+			if w.Code != 200 || !strings.Contains(w.Body.String(), selected+"/v1") {
+				t.Fatalf("connect page selected another origin: %d", w.Code)
+			}
+		})
+	}
+}
+
+func TestAliasesRejectCrossOriginRequestsAndUntrustedSelection(t *testing.T) {
+	const primary = "https://lemongate.test:8443"
+	const alias = "https://192.0.2.10:9443"
+	h, _ := setupAliases(t, func(w http.ResponseWriter, r *http.Request) {
+		t.Error("rejected alias request reached upstream")
+	}, []string{alias})
+	for _, tc := range []struct {
+		name, mode, method, host string
+		selected, browser        []string
+		websocket                bool
+	}{
+		{name: "missing selector", mode: "browser", method: "GET", host: "lemongate.test:8443"},
+		{name: "duplicate selector", mode: "browser", method: "GET", host: "lemongate.test:8443", selected: []string{primary, primary}},
+		{name: "unknown selector", mode: "browser", method: "GET", host: "evil.test", selected: []string{"https://evil.test"}},
+		{name: "unknown host", mode: "browser", method: "GET", host: "evil.test", selected: []string{primary}},
+		{name: "alias selector with primary host", mode: "browser", method: "GET", host: "lemongate.test:8443", selected: []string{alias}},
+		{name: "primary selector with alias host", mode: "browser", method: "GET", host: "192.0.2.10:9443", selected: []string{primary}},
+		{name: "cross alias post", mode: "browser", method: "POST", host: "192.0.2.10:9443", selected: []string{alias}, browser: []string{primary}},
+		{name: "cross alias read", mode: "browser", method: "GET", host: "192.0.2.10:9443", selected: []string{alias}, browser: []string{primary}},
+		{name: "cross alias websocket", mode: "browser", method: "GET", host: "192.0.2.10:9443", selected: []string{alias}, browser: []string{primary}, websocket: true},
+		{name: "alias post without browser origin", mode: "browser", method: "POST", host: "192.0.2.10:9443", selected: []string{alias}},
+		{name: "ambiguous browser origin", mode: "browser", method: "POST", host: "192.0.2.10:9443", selected: []string{alias}, browser: []string{alias, alias}},
+		{name: "machine cross alias", mode: "api", method: "GET", host: "192.0.2.10:9443", selected: []string{alias}, browser: []string{primary}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := httptest.NewRequest(tc.method, "/v1/models", nil)
+			r.Host = tc.host
+			r.Header.Set("X-Lemongate-Mode", tc.mode)
+			r.Header.Set("Authorization", "Bearer "+native)
+			if tc.mode == "browser" {
+				r.Header.Del("Authorization")
+			}
+			for _, value := range tc.selected {
+				r.Header.Add("X-Lemongate-Origin", value)
+			}
+			for _, value := range tc.browser {
+				r.Header.Add("Origin", value)
+			}
+			r.Header.Set("X-Forwarded-Host", "192.0.2.10:9443")
+			r.Header.Set("Forwarded", "host=192.0.2.10:9443;proto=https")
+			if tc.websocket {
+				r.Header.Set("Upgrade", "websocket")
+			}
+			w := httptest.NewRecorder()
+			h.ServeHTTP(w, r)
+			if w.Code != 403 {
+				t.Fatalf("got %d: %s", w.Code, w.Body.String())
+			}
+		})
+	}
+}
+
+func TestSingleOriginRejectsAnUnknownHost(t *testing.T) {
+	h, _ := setup(t, func(w http.ResponseWriter, r *http.Request) {
+		t.Error("unknown Host reached upstream")
+	})
+	for _, selector := range []string{"", h.origin} {
+		r := httptest.NewRequest("GET", "/_lemongate/health", nil)
+		r.Host = "evil.test:8443"
+		r.Header.Set("X-Lemongate-Mode", "browser")
+		if selector != "" {
+			r.Header.Set("X-Lemongate-Origin", selector)
+		}
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		if w.Code != 403 {
+			t.Fatalf("unknown Host accepted: %d", w.Code)
+		}
+	}
+}
+
+func TestAliasConfigurationRejectsDuplicatesAndInjection(t *testing.T) {
+	h, _ := setup(t, protected)
+	for _, aliases := range [][]string{
+		{"https://LEMONGATE.test:8443"},
+		{"https://192.0.2.10:9443", "https://192.0.2.10:9443"},
+		{"https://192.0.2.10:9443\n{ admin :2019 }"},
+		{"https://evil.test/path"},
+		{"https://user:password@evil.test"},
+		{"http://192.0.2.10:9443"},
+	} {
+		got, err := New(Config{Upstream: h.upstream.String(), Origin: h.origin, Aliases: aliases, AdminKeyFile: h.adminFile, CAFile: h.caFile})
+		if err == nil {
+			got.Close()
+			t.Errorf("accepted aliases %q", aliases)
+		}
 	}
 }

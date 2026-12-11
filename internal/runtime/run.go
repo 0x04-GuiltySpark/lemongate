@@ -2,6 +2,7 @@ package runtime
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net"
@@ -87,8 +88,12 @@ func Run(ctx context.Context, state, authcrunch, adapter string) error {
 		env = append(env, "LEMONGATE_OAUTH_SECRET="+secret)
 		secrets = append(secrets, secret)
 	}
+	aliases, err := json.Marshal(c.Aliases)
+	if err != nil {
+		return err
+	}
 	a := exec.Command(adapter)
-	a.Env = append(safeEnvironment(os.Environ()), "LEMONGATE_SOCKET="+socket, "LEMONGATE_UPSTREAM="+c.Upstream, "LEMONGATE_ORIGIN="+c.Origin, "LEMONGATE_ADMIN_KEY_FILE="+c.AdminKeyFile, "LEMONGATE_CA_FILE="+ca)
+	a.Env = append(safeEnvironment(os.Environ()), "LEMONGATE_SOCKET="+socket, "LEMONGATE_UPSTREAM="+c.Upstream, "LEMONGATE_ORIGIN="+c.Origin, "LEMONGATE_ALIASES="+string(aliases), "LEMONGATE_ADMIN_KEY_FILE="+c.AdminKeyFile, "LEMONGATE_CA_FILE="+ca)
 	b := exec.Command(authcrunch, "run", "--config", configPath, "--adapter", "caddyfile")
 	b.Env = env
 	children := []*exec.Cmd{a, b}
@@ -149,7 +154,7 @@ func safeEnvironment(env []string) []string {
 	for _, s := range env {
 		name, _, _ := strings.Cut(s, "=")
 		switch strings.ToUpper(name) {
-		case "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "AUTHP_ADMIN_USER", "AUTHP_ADMIN_EMAIL", "AUTHP_ADMIN_SECRET", "LEMONGATE_OAUTH_SECRET", "LEMONGATE_SOCKET", "LEMONGATE_UPSTREAM", "LEMONGATE_ORIGIN", "LEMONGATE_ADMIN_KEY_FILE", "LEMONGATE_CA_FILE", "XDG_DATA_HOME", "XDG_CONFIG_HOME":
+		case "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "AUTHP_ADMIN_USER", "AUTHP_ADMIN_EMAIL", "AUTHP_ADMIN_SECRET", "LEMONGATE_OAUTH_SECRET", "LEMONGATE_SOCKET", "LEMONGATE_UPSTREAM", "LEMONGATE_ORIGIN", "LEMONGATE_ALIASES", "LEMONGATE_ADMIN_KEY_FILE", "LEMONGATE_CA_FILE", "XDG_DATA_HOME", "XDG_CONFIG_HOME":
 			continue
 		}
 		out = append(out, s)

@@ -141,7 +141,7 @@ func TestExternalTLSStaysLoopback(t *testing.T) {
 	}
 }
 func TestChildEnvironmentDropsImplicitProxies(t *testing.T) {
-	got := safeEnvironment([]string{"HTTPS_PROXY=secret", "http_proxy=secret", "All_Proxy=secret", "AUTHP_ADMIN_SECRET=old", "PATH=/bin"})
+	got := safeEnvironment([]string{"HTTPS_PROXY=secret", "http_proxy=secret", "All_Proxy=secret", "AUTHP_ADMIN_SECRET=old", "LEMONGATE_ALIASES=bad", "PATH=/bin"})
 	if len(got) != 1 || got[0] != "PATH=/bin" {
 		t.Fatal("unsafe child environment")
 	}
@@ -218,5 +218,62 @@ func TestFederationNativeAdapt(t *testing.T) {
 	}
 	if !strings.Contains(string(b), "exact match sub immutable-owner-123") || !strings.Contains(string(b), "no exact match origin local") || !strings.Contains(string(b), "action delete roles") {
 		t.Fatal("native transform semantics do not establish subject/role boundary")
+	}
+}
+
+func TestAliasesValidateAsExactDistinctOrigins(t *testing.T) {
+	c := testConfig(t)
+	for _, aliases := range [][]string{
+		{c.Origin}, {"https://LEMONADE.home.arpa:8443"},
+		{"https://192.0.2.10:9443\n{ admin :2019 }"}, {"https://*.home.arpa:8443"},
+		{"https://0.0.0.0:8443"}, {"https://192.0.2.10:9443/"},
+	} {
+		c.Aliases = aliases
+		if c.Validate() == nil {
+			t.Fatalf("accepted unsafe aliases %q", aliases)
+		}
+	}
+	c.Origin = "https://example.test"
+	c.Aliases = []string{"https://example.test:443"}
+	if c.Validate() == nil {
+		t.Fatal("default-port alias duplicates primary")
+	}
+	c.Aliases = []string{"https://192.0.2.10:9443"}
+	for _, mode := range []string{"acme", "external"} {
+		c.TLS = mode
+		if c.Validate() == nil {
+			t.Fatalf("unqualified alias TLS mode %q accepted", mode)
+		}
+	}
+}
+
+func TestAliasSitesRetainOwnLoginAndOriginBoundaries(t *testing.T) {
+	c := testConfig(t)
+	c.Origin = "https://LOCALHOST:9443"
+	c.Aliases = []string{"https://127.0.0.1:9443", "https://127.0.0.1:9553"}
+	text, err := Caddyfile("/state", c, strings.Repeat("a", 64))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, value := range c.Origins() {
+		if !strings.Contains(text, "set auth url "+q(value+"/auth/")) ||
+			!strings.Contains(text, "request_header X-Lemongate-Origin "+q(value)) ||
+			!strings.Contains(text, "not header Origin "+q(value)) {
+			t.Fatalf("alias %s lacks a fixed login or same-origin boundary", value)
+		}
+	}
+	if guard, auth := strings.Index(text, "respond @wrong_authority"), strings.Index(text, "authenticate with lemongate"); guard < 0 || guard > auth {
+		t.Fatal("full authority must be checked before the login handler")
+	}
+	if strings.Count(text, "respond \"Unknown host\" 421") != 2 {
+		t.Fatal("unknown HTTP hosts must be rejected on both configured ports")
+	}
+	if strings.Count(text, "local identity store localdb") != 1 || strings.Count(text, "authentication portal lemongate") != 1 {
+		t.Fatal("aliases must share one identity store and login service")
+	}
+	for _, value := range []string{"https://localhost:9443", "https://127.0.0.1:9443", "https://127.0.0.1:9553"} {
+		if !strings.Contains(text, value+" {\n tls internal\n bind 127.0.0.1") {
+			t.Fatalf("loopback alias %s is not loopback-bound", value)
+		}
 	}
 }

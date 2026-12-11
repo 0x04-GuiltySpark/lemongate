@@ -5,6 +5,8 @@ import (
 	"net"
 	"net/url"
 	"path/filepath"
+	"regexp"
+	"sort"
 	"strconv"
 	"strings"
 )
@@ -22,7 +24,6 @@ func Caddyfile(state string, c Config, signing string) (string, error) {
 		return "", fmt.Errorf("invalid signing key")
 	}
 	socket, _ := Paths(state)
-	u, _ := url.Parse(c.Origin)
 	var federation, enabled, transforms string
 	if f := c.Federation; f != nil {
 		federation = fmt.Sprintf("oauth identity provider external {\n driver %s\n realm external\n client_id %s\n client_secret {env.LEMONGATE_OAUTH_SECRET}\n base_auth_url %s\n", "generic", q(f.ClientID), q(strings.TrimSuffix(f.Issuer, "/")))
@@ -71,30 +72,34 @@ func Caddyfile(state string, c Config, signing string) (string, error) {
    }
    %s
   }
-  authorization policy browser {
-   set auth url %s
-   set token sources cookie
-   crypto key verify %s
-   allow roles authp/admin lemongate/admin
-  }
-  authorization policy browser_api {
-   set token sources cookie
-   crypto key verify %s
-   allow roles authp/admin lemongate/admin
-   disable auth redirect
-  }
+  %s
  }
 }
-%s {
+`
+	siteTemplate := `%s {
  %s
  handle_errors {
   header Content-Type application/json
   respond "{\"error\":\"request denied\"}" {err.status_code}
  }
  route {
+  @wrong_authority expression !{http.request.hostport}.matches(%s)
+  respond @wrong_authority "Unknown authority" 421
   request_header -X-Lemongate-Mode
+  request_header -X-Lemongate-Origin
+  request_header X-Lemongate-Origin %s
+  @foreign_origin {
+   header Origin *
+   not header Origin %s
+  }
+  respond @foreign_origin "Origin not allowed" 403
   request_header -X-Forwarded-User
   request_header -X-Auth-User
+  request_header -Forwarded
+  request_header -X-Forwarded-Host
+  request_header -X-Forwarded-Proto
+  request_header -X-Forwarded-Port
+  request_header -X-Forwarded-For
   @machine header Authorization *
   handle @machine {
    request_header X-Lemongate-Mode api
@@ -127,33 +132,102 @@ func Caddyfile(state string, c Config, signing string) (string, error) {
    }
    handle {
     request_header Accept application/json
-    authorize with browser_api
+    authorize with %s
     request_header X-Lemongate-Mode browser
     reverse_proxy %s
    }
   }
   handle {
-   authorize with browser
+   authorize with %s
    request_header X-Lemongate-Mode browser
    reverse_proxy %s
   }
  }
 }
 `
-	tls := "tls internal"
-	address := c.Origin
-	if c.TLS == "acme" {
-		tls = ""
+	var policies, sites strings.Builder
+	upstream := "unix/" + socket
+	// Sites sharing a port share the same listeners. A wildcard listener is
+	// needed only when at least one explicitly configured origin is non-local.
+	bindings := make(map[string]map[string]bool)
+	for _, value := range c.Origins() {
+		u, _ := url.Parse(value)
+		port := u.Port()
+		if port == "" {
+			port = "443"
+		}
+		if bindings[port] == nil {
+			bindings[port] = make(map[string]bool)
+		}
+		host := u.Hostname()
+		if host == "localhost" {
+			host = "127.0.0.1"
+		}
+		if ip := net.ParseIP(host); ip == nil || !ip.IsLoopback() {
+			host = ""
+		}
+		bindings[port][host] = true
 	}
-	if c.TLS == "external" {
-		address = "http://" + net.JoinHostPort(u.Hostname(), "8080")
-		tls = "bind 127.0.0.1"
+	bindFor := func(port string) string {
+		if port == "" {
+			port = "443"
+		}
+		if bindings[port][""] {
+			return ""
+		}
+		var hosts []string
+		for host := range bindings[port] {
+			hosts = append(hosts, host)
+		}
+		sort.Strings(hosts)
+		return "\n bind " + strings.Join(hosts, " ")
 	}
-	if c.TLS != "external" {
-		if ip := net.ParseIP(u.Hostname()); u.Hostname() == "localhost" || (ip != nil && ip.IsLoopback()) {
-			tls += "\n bind " + u.Hostname()
+	for i, value := range c.Origins() {
+		u, _ := url.Parse(value)
+		browser, api := fmt.Sprintf("browser_%d", i), fmt.Sprintf("browser_api_%d", i)
+		fmt.Fprintf(&policies, `authorization policy %s {
+   set auth url %s
+   set token sources cookie
+   crypto key verify %s
+   allow roles authp/admin lemongate/admin
+  }
+  authorization policy %s {
+   set token sources cookie
+   crypto key verify %s
+   allow roles authp/admin lemongate/admin
+   disable auth redirect
+  }
+`, browser, q(value+"/auth/"), q(signing), api, q(signing))
+		tls := "tls internal"
+		address := value
+		if c.TLS == "acme" {
+			tls = ""
+		}
+		if c.TLS == "external" {
+			address = "http://" + net.JoinHostPort(u.Hostname(), "8080")
+			tls = "bind 127.0.0.1"
+		} else {
+			tls += bindFor(u.Port())
+		}
+		authority := regexp.QuoteMeta(u.Host)
+		if u.Port() == "" {
+			authority += "(:443)?"
+		}
+		authority = "(?i)^" + authority + "$"
+		fmt.Fprintf(&sites, siteTemplate, address, tls, q(authority), q(value), q(value), q(upstream), q(upstream), api, q(upstream), browser, q(upstream))
+	}
+	if c.TLS == "internal" {
+		var ports []string
+		for port := range bindings {
+			ports = append(ports, port)
+		}
+		sort.Strings(ports)
+		for _, port := range ports {
+			// A configured certificate may complete TLS for an unrelated HTTP
+			// Host. Reject that request explicitly instead of Caddy's empty 200.
+			fmt.Fprintf(&sites, "https://:%s {\n tls internal%s\n respond \"Unknown host\" 421\n}\n", port, bindFor(port))
 		}
 	}
-	upstream := "unix/" + socket
-	return fmt.Sprintf(template, q(filepath.Join(state, "auth-runtime")), q(filepath.Join(state, "users.json")), federation, q(signing), enabled, transforms, q(c.Origin+"/auth/"), q(signing), q(signing), address, tls, q(upstream), q(upstream), q(upstream), q(upstream)), nil
+	global := fmt.Sprintf(template, q(filepath.Join(state, "auth-runtime")), q(filepath.Join(state, "users.json")), federation, q(signing), enabled, transforms, policies.String())
+	return global + sites.String(), nil
 }

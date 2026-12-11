@@ -6,15 +6,15 @@ Download the matching archive and `SHA256SUMS` from the same [release](https://g
 
 ```bash
 sha256sum --ignore-missing --check SHA256SUMS
-tar -xzf lemongate_0.1.0_linux_amd64.tar.gz
-cd lemongate_0.1.0_linux_amd64
+tar -xzf lemongate_0.2.0_linux_amd64.tar.gz
+cd lemongate_0.2.0_linux_amd64
 ```
 
 Keep the three executables together. Create the private secret files as shown in the README, then initialise and run as an unprivileged account:
 
 ```bash
-bin/lemongate init --state ./state \
-  --origin https://lemonade.home.arpa:8443 \
+HTTPS_PORT=8443
+bin/lemongate init --state ./state --port "$HTTPS_PORT" \
   --admin-key-file /absolute/path/to/lemonade-admin-key \
   --password-file /absolute/path/to/portal-password
 bin/lemongate run --state ./state \
@@ -40,29 +40,64 @@ Host networking means `ports:` mappings do not apply. Permit the selected HTTPS 
 Run with your host UID and a dedicated state directory so the service can read your private secret files without running as container root:
 
 ```bash
+SERVER_NAME=$(hostname -s)
+HTTPS_PORT=8443
 mkdir -p state
 chmod 700 state
-docker run --rm --network host --user "$(id -u):$(id -g)" \
+docker run --rm --network host --hostname "$SERVER_NAME" --user "$(id -u):$(id -g)" \
   -v "$PWD/state:/state" -v "$PWD/secrets:/secrets:ro" \
-  ghcr.io/0x04-guiltyspark/lemongate:v0.1.0 init \
-  --origin https://lemonade.home.arpa:8443 \
+  ghcr.io/0x04-guiltyspark/lemongate:v0.2.0 init --port "$HTTPS_PORT" \
   --admin-key-file /secrets/lemonade-admin-key \
   --password-file /secrets/portal-password
 docker run -d --name lemongate --restart unless-stopped --network host \
   --user "$(id -u):$(id -g)" \
   -v "$PWD/state:/state" -v "$PWD/secrets:/secrets:ro" \
-  ghcr.io/0x04-guiltyspark/lemongate:v0.1.0 run
+  ghcr.io/0x04-guiltyspark/lemongate:v0.2.0 run
 ```
 
 Add the appropriate SELinux label on Fedora. Keep state and secrets private; do not make them world-readable to solve ownership errors.
+
+## Change hostname, IP or port
+
+Upgrade the running installation to v0.2.0 or later first, then back up state as described below. Initialisation discovers addresses once and saves them; ordinary restarts do not silently add new interfaces or DHCP addresses. To refresh discovery or change the port while retaining users and CA:
+
+```bash
+SERVER_NAME=$(hostname -s)
+HTTPS_PORT=9443
+IMAGE=ghcr.io/0x04-guiltyspark/lemongate:v0.2.0
+podman stop lemongate &&
+  podman run --rm --network host --hostname "$SERVER_NAME" \
+    -v lemongate-state:/state \
+    "$IMAGE" configure --auto --port "$HTTPS_PORT"
+```
+
+`configure` refuses to write while LemonGate owns the runtime lock. Update native Lemonade’s `allowed_origins` and restart its service to match the new addresses, adjust the firewall and harness URLs, then run `podman start lemongate`. The existing container must already use the upgraded image. Validation and lock failures leave the previous configuration intact; inspect any reported I/O failure before restarting. Do not run `init` again.
+
+For explicit addresses, use `--origin` and repeatable `--alias` instead of `--auto`. The port in each URL controls its listener; aliases may share a port or use different ports. This example derives a custom DNS name from the server hostname and uses a deliberate LAN IP override:
+
+```bash
+SERVER_NAME=$(hostname -s)
+HTTPS_PORT=9443
+read -r -p 'Server LAN IPv4 address: ' SERVER_IP
+podman run --rm --network host -v lemongate-state:/state \
+  "$IMAGE" configure \
+  --origin "https://lemonade.${SERVER_NAME}.home.arpa:${HTTPS_PORT}" \
+  --alias "https://${SERVER_IP}:${HTTPS_PORT}"
+```
+
+Run this with LemonGate stopped. Configure that derived DNS name on your LAN; it does not become resolvable just because it appears in the proxy configuration. `--alias` replaces the full alias list, so include every alias you want to retain. Omitting it retains aliases; `--clear-aliases` explicitly removes them. For a new installation, `init --origin ... --alias ...` accepts the same explicit address syntax. Do not combine `--port` with explicit origins; include ports in the URLs instead. Aliases require `--tls internal` (the default), and only configured addresses are served. Trust the existing public CA on clients; certificates for newly configured addresses are issued under that same CA.
 
 ## OAuth and configuration
 
 Local password login is the default. Register an OAuth application with this callback (substitute your public hostname):
 
-```text
-https://lemonade.home.arpa:8443/auth/oauth2/external/authorization-code-callback
+```bash
+SERVER_NAME=$(hostname -s)
+HTTPS_PORT=8443
+printf 'https://%s:%s/auth/oauth2/external/authorization-code-callback\n' "$SERVER_NAME" "$HTTPS_PORT"
 ```
+
+Register a callback for every origin on which you want provider login, if your provider permits it. Local password login works independently through each configured origin. Provider callback policy and private-IP restrictions still apply; real-provider qualification remains required.
 
 Add this field to the private state's `config.json`, retaining the existing fields, and restart:
 
@@ -87,7 +122,7 @@ Releases also include a checksummed Linux amd64 container archive. This works if
 ```bash
 # Download the release image archive and SHA256SUMS first.
 sha256sum --ignore-missing --check SHA256SUMS
-podman load -i lemongate_0.1.0_linux_amd64_image.tar.gz
+podman load -i lemongate_0.2.0_linux_amd64_image.tar.gz
 ```
 
 Then use the README's normal image name and commands. The archive contains the same versioned image, not a separate installation method.

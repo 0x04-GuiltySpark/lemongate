@@ -36,9 +36,11 @@ Verify with a harmless model-list request. The key stays out of shell history:
 ```bash
 read -rs -p 'Lemonade API key: ' LEMONADE_API_KEY; echo
 export LEMONADE_API_KEY
+read -r -p 'Server hostname or IP (from setup): ' SERVER_NAME
+read -r -p 'Server HTTPS port (from setup): ' HTTPS_PORT
 curl --cacert "$HOME/.config/lemongate/root.crt" \
   -H "Authorization: Bearer $LEMONADE_API_KEY" \
-  https://lemonade.home.arpa:8443/v1/models
+  "https://${SERVER_NAME}:${HTTPS_PORT}/v1/models"
 unset LEMONADE_API_KEY
 ```
 

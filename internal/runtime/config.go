@@ -14,12 +14,14 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
+
+	"github.com/0x04-GuiltySpark/lemongate/internal/origin"
 )
 
 type Config struct {
 	Origin       string      `json:"origin"`
+	Aliases      []string    `json:"aliases,omitempty"`
 	Upstream     string      `json:"upstream"`
 	AdminKeyFile string      `json:"admin_key_file"`
 	PasswordFile string      `json:"password_file"`
@@ -38,18 +40,22 @@ type Federation struct {
 }
 
 func (c Config) Validate() error {
-	u, err := url.Parse(c.Origin)
-	if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil || u.Path != "" || u.RawQuery != "" || u.Fragment != "" {
-		return errors.New("origin must be an HTTPS origin without path or credentials")
+	if len(c.Aliases) > 16 {
+		return errors.New("at most 16 origin aliases are supported")
 	}
-	if strings.ContainsAny(u.Host, "{}\n\r\t\\\" ") {
-		return errors.New("invalid origin host")
-	}
-	if u.Port() != "" {
-		p, err := strconv.Atoi(u.Port())
-		if err != nil || p < 1 || p > 65535 {
-			return errors.New("origin port must be between 1 and 65535")
+	seen := make(map[string]bool)
+	for _, value := range append([]string{c.Origin}, c.Aliases...) {
+		normal, err := origin.Normalize(value)
+		if err != nil {
+			return err
 		}
+		if seen[normal] {
+			return errors.New("duplicate configured HTTPS origin")
+		}
+		seen[normal] = true
+	}
+	if len(c.Aliases) > 0 && c.TLS != "internal" {
+		return errors.New("origin aliases require internal TLS")
 	}
 	v, err := url.Parse(c.Upstream)
 	if err != nil || v.Scheme != "http" || v.Host == "" || v.User != nil || v.Path != "" || v.RawQuery != "" || v.Fragment != "" {
@@ -88,6 +94,17 @@ func (c Config) Validate() error {
 		}
 	}
 	return nil
+}
+
+// Origins returns the canonical primary origin followed by explicit aliases.
+// Callers must validate the configuration before using this list.
+func (c Config) Origins() []string {
+	origins := make([]string, 0, len(c.Aliases)+1)
+	for _, value := range append([]string{c.Origin}, c.Aliases...) {
+		normal, _ := origin.Normalize(value)
+		origins = append(origins, normal)
+	}
+	return origins
 }
 
 func Paths(state string) (socket, ca string) {

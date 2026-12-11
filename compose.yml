@@ -1,6 +1,6 @@
 services:
   lemongate:
-    image: ghcr.io/0x04-guiltyspark/lemongate:v0.1.0
+    image: ghcr.io/0x04-guiltyspark/lemongate:v0.2.0
     network_mode: host
     restart: unless-stopped
     command: ['run']

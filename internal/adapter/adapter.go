@@ -21,11 +21,14 @@ import (
 	"path"
 	"strings"
 	"time"
+
+	"github.com/0x04-GuiltySpark/lemongate/internal/origin"
 )
 
 type Config struct {
 	Upstream     string
 	Origin       string
+	Aliases      []string
 	AdminKeyFile string
 	CAFile       string
 }
@@ -33,6 +36,7 @@ type Config struct {
 type Handler struct {
 	upstream  *url.URL
 	origin    string
+	origins   map[string]string
 	adminFile string
 	caFile    string
 	client    *http.Client
@@ -44,14 +48,26 @@ func New(c Config) (*Handler, error) {
 	if err != nil || upstream.Host == "" || (upstream.Scheme != "http" && upstream.Scheme != "https") || upstream.User != nil || upstream.RawQuery != "" || upstream.Fragment != "" || (upstream.Path != "" && upstream.Path != "/") {
 		return nil, errors.New("upstream must be an HTTP(S) origin without credentials or path")
 	}
-	origin, err := url.Parse(c.Origin)
-	if err != nil || origin.Scheme != "https" || origin.Host == "" || origin.User != nil || origin.RawQuery != "" || origin.Fragment != "" || (origin.Path != "" && origin.Path != "/") {
-		return nil, errors.New("public origin must be an HTTPS origin")
+	primary, err := origin.Normalize(c.Origin)
+	if err != nil {
+		return nil, fmt.Errorf("public origin: %w", err)
+	}
+	origins := make(map[string]string, len(c.Aliases)+1)
+	for _, raw := range append([]string{c.Origin}, c.Aliases...) {
+		normalised, e := origin.Normalize(raw)
+		if e != nil {
+			return nil, fmt.Errorf("public origin: %w", e)
+		}
+		if _, exists := origins[normalised]; exists {
+			return nil, errors.New("duplicate public origin")
+		}
+		u, _ := url.Parse(normalised)
+		origins[normalised] = u.Host
 	}
 	if c.AdminKeyFile == "" || c.CAFile == "" {
 		return nil, errors.New("admin key and CA file paths are required")
 	}
-	h := &Handler{upstream: upstream, origin: origin.Scheme + "://" + origin.Host, adminFile: c.AdminKeyFile, caFile: c.CAFile}
+	h := &Handler{upstream: upstream, origin: primary, origins: origins, adminFile: c.AdminKeyFile, caFile: c.CAFile}
 	if _, err := h.adminKey(); err != nil {
 		return nil, err
 	}
@@ -59,7 +75,8 @@ func New(c Config) (*Handler, error) {
 	h.client = &http.Client{Transport: transport, Timeout: 5 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	h.proxy = &httputil.ReverseProxy{Transport: transport, Rewrite: func(p *httputil.ProxyRequest) {
 		p.SetURL(upstream)
-		p.Out.Host = origin.Host
+		selected := p.In.Context().Value(originContextKey{}).(string)
+		p.Out.Host = h.origins[selected]
 		// No caller identity or gateway cookies are part of Lemonade authentication.
 		stripIdentity(p.Out.Header)
 	}, ErrorHandler: func(w http.ResponseWriter, r *http.Request, e error) {
@@ -75,6 +92,33 @@ func New(c Config) (*Handler, error) {
 		return nil
 	}}
 	return h, nil
+}
+
+type originContextKey struct{}
+
+// selectedOrigin binds the proxy's fixed site origin to the request authority.
+// Browser Origin is checked separately so two configured aliases cannot become
+// a cross-origin privilege bypass. The Unix socket is the trusted proxy boundary.
+func (h *Handler) selectedOrigin(r *http.Request) (string, bool) {
+	selected := h.origin
+	values := r.Header.Values("X-Lemongate-Origin")
+	if len(values) == 0 {
+		if len(h.origins) != 1 {
+			return "", false
+		}
+	} else if len(values) != 1 {
+		return "", false
+	} else {
+		selected = values[0]
+	}
+	if _, ok := h.origins[selected]; !ok {
+		return "", false
+	}
+	hostOrigin, err := origin.Normalize("https://" + r.Host)
+	if err != nil || hostOrigin != selected {
+		return "", false
+	}
+	return selected, true
 }
 
 func (h *Handler) adminKey() (string, error) {
@@ -94,6 +138,16 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		fail(w, 400, "non-canonical request path")
 		return
 	}
+	selected, ok := h.selectedOrigin(r)
+	if !ok {
+		fail(w, 403, "untrusted request origin")
+		return
+	}
+	if len(r.Header.Values("Origin")) > 1 {
+		fail(w, 403, "ambiguous request origin")
+		return
+	}
+	r = r.WithContext(context.WithValue(r.Context(), originContextKey{}, selected))
 	mode := r.Header.Get("X-Lemongate-Mode")
 	if len(r.Header.Values("X-Lemongate-Mode")) != 1 || (mode != "browser" && mode != "api") {
 		fail(w, 403, "untrusted request mode")
@@ -107,11 +161,11 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		fail(w, 401, "explicit API credentials cannot use browser authentication")
 		return
 	}
-	if r.Header.Get("Origin") != "" && r.Header.Get("Origin") != h.origin {
+	if r.Header.Get("Origin") != "" && r.Header.Get("Origin") != selected {
 		fail(w, 403, "origin not allowed")
 		return
 	}
-	if (unsafe(r.Method) || isWebSocket(r)) && r.Header.Get("Origin") != h.origin {
+	if (unsafe(r.Method) || isWebSocket(r)) && r.Header.Get("Origin") != selected {
 		fail(w, 403, "same-origin request required")
 		return
 	}
@@ -176,7 +230,7 @@ func (h *Handler) machine(w http.ResponseWriter, r *http.Request) {
 		fail(w, 401, "a native Lemonade Bearer key is required")
 		return
 	}
-	if r.Header.Get("Origin") != "" && r.Header.Get("Origin") != h.origin {
+	if r.Header.Get("Origin") != "" && r.Header.Get("Origin") != r.Context().Value(originContextKey{}).(string) {
 		fail(w, 403, "origin not allowed")
 		return
 	}
@@ -328,7 +382,7 @@ func (h *Handler) connect(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
-	page.Execute(w, struct{ Origin, Fingerprint string }{h.origin, fingerprint})
+	page.Execute(w, struct{ Origin, Fingerprint string }{r.Context().Value(originContextKey{}).(string), fingerprint})
 }
 
 var page = template.Must(template.New("connect").Parse(`<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Connect a harness · LemonGate</title><style>:root{color-scheme:light dark;font:16px/1.65 system-ui,sans-serif;background:light-dark(#faf9ef,#171a12);color:light-dark(#253022,#e8eddd)}body{max-width:820px;margin:5vh auto;padding:24px}a{color:light-dark(#436720,#d4e681)}h1{font-size:clamp(2rem,6vw,3.2rem);line-height:1.1;letter-spacing:-.04em}h2{font-size:1.2rem}section{background:light-dark(#fffef8,#22271b);border:1px solid light-dark(#dce1ce,#404731);border-radius:18px;padding:24px;margin:20px 0}pre,code{font-family:ui-monospace,monospace}pre{padding:16px;border-radius:9px;background:light-dark(#eef1e4,#15190f);overflow:auto;white-space:pre-wrap;word-break:break-all}small{opacity:.75}.download{display:inline-block;background:#d8e889;color:#23301c;padding:9px 18px;border-radius:9px;font-weight:650;text-decoration:none}nav{display:flex;gap:20px}.badge{letter-spacing:.12em;font-size:.8rem;font-weight:700}</style><nav><strong>LemonGate</strong><a href="/">Lemonade</a><a href="/auth/logout">Sign out</a></nav><p class="badge">YOUR MODELS. YOUR NETWORK.</p><h1>Connect a harness.</h1><p>Trust this server once, then use your native Lemonade API key. No second harness login or replacement key.</p><section><h2>1 · Trust your server</h2><p>For a first device, copy the public root certificate from the server over an already trusted connection, such as SSH. Compare its SHA-256 fingerprint before installing trust. This download is useful once your connection is trusted.</p><a class="download" href="/_lemongate/ca.crt">Download public CA certificate</a><p><small>SHA-256 fingerprint</small></p><pre>{{.Fingerprint}}</pre><p>The certificate is public. It grants no access to models. Never share a CA private key or disable TLS verification.</p></section><section><h2>2 · Configure your harness</h2><p>OpenAI-compatible base URL</p><pre>{{.Origin}}/v1</pre><p>Use your existing Lemonade key in the harness API-key setting. For a process that supports these CA environment variables:</p><pre># Node / Bun (verify your runtime's CA support)

@@ -2,9 +2,9 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/0x04-GuiltySpark/lemongate/internal/adapter"
 	"log"
 	"net"
 	"net/http"
@@ -13,6 +13,8 @@ import (
 	"path/filepath"
 	"syscall"
 	"time"
+
+	"github.com/0x04-GuiltySpark/lemongate/internal/adapter"
 )
 
 func main() {
@@ -22,7 +24,13 @@ func main() {
 	}
 }
 func run() error {
-	h, err := adapter.New(adapter.Config{Upstream: os.Getenv("LEMONGATE_UPSTREAM"), Origin: os.Getenv("LEMONGATE_ORIGIN"), AdminKeyFile: os.Getenv("LEMONGATE_ADMIN_KEY_FILE"), CAFile: os.Getenv("LEMONGATE_CA_FILE")})
+	var aliases []string
+	if raw := os.Getenv("LEMONGATE_ALIASES"); raw != "" {
+		if err := json.Unmarshal([]byte(raw), &aliases); err != nil {
+			return errors.New("LEMONGATE_ALIASES must be a JSON array of HTTPS origins")
+		}
+	}
+	h, err := adapter.New(adapter.Config{Upstream: os.Getenv("LEMONGATE_UPSTREAM"), Origin: os.Getenv("LEMONGATE_ORIGIN"), Aliases: aliases, AdminKeyFile: os.Getenv("LEMONGATE_ADMIN_KEY_FILE"), CAFile: os.Getenv("LEMONGATE_CA_FILE")})
 	if err != nil {
 		return err
 	}

@@ -23,6 +23,8 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
+from integration_aliases import check_aliases
+
 
 def free_port():
     with socket.socket() as sock:
@@ -261,6 +263,8 @@ def main():
             assert all(
                 secret.encode() not in contents for secret in (admin, regular, password)
             ), "secret appeared in runtime logs"
+
+    check_aliases(binaries)
 
 
 if __name__ == "__main__":
