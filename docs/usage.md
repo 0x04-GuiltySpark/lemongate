@@ -7,19 +7,21 @@ For server Podman and binary commands, complete [service account setup](service-
 Download the matching archive and `SHA256SUMS` from the same [release](https://github.com/0x04-GuiltySpark/lemongate/releases). Verify before extracting:
 
 ```bash
+read -r -p 'Release tag downloaded (from the Releases page): ' RELEASE_TAG
+BUNDLE="lemongate_${RELEASE_TAG#v}_linux_amd64"
 sha256sum --ignore-missing --check SHA256SUMS
-tar -xzf lemongate_0.6.1_linux_amd64.tar.gz
-cd lemongate_0.6.1_linux_amd64
+tar -xzf "$BUNDLE.tar.gz"
+cd "$BUNDLE"
 ```
 
 Keep the three executables together. Install the verified bundle under `/opt/lemongate/current`, then initialise private state as the service account:
 
 ```bash
 sudo install -d -m 755 /opt/lemongate
-sudo cp -a "$PWD" /opt/lemongate/bundle-0.6.1
-sudo ln -sfn /opt/lemongate/bundle-0.6.1 /opt/lemongate/current
-sudo chown -R root:root /opt/lemongate/bundle-0.6.1
-sudo chmod -R a+rX /opt/lemongate/bundle-0.6.1
+sudo cp -a "$PWD" "/opt/lemongate/bundle-${RELEASE_TAG}"
+sudo ln -sfn "/opt/lemongate/bundle-${RELEASE_TAG}" /opt/lemongate/current
+sudo chown -R root:root "/opt/lemongate/bundle-${RELEASE_TAG}"
+sudo chmod -R a+rX "/opt/lemongate/bundle-${RELEASE_TAG}"
 lg mkdir -p /var/lib/lemongate/.local/share/lemongate
 HTTPS_PORT=8443
 lg /opt/lemongate/current/bin/lemongate init \
@@ -71,11 +73,11 @@ mkdir -p state
 chmod 700 state
 docker run --rm -it --network host --hostname "$SERVER_NAME" --user "$(id -u):$(id -g)" \
   -v "$PWD/state:/state" \
-  ghcr.io/0x04-guiltyspark/lemongate:v0.6.1 init --port "$HTTPS_PORT"
+  ghcr.io/0x04-guiltyspark/lemongate:latest init --port "$HTTPS_PORT"
 docker run -d --name lemongate --restart unless-stopped --network host \
   --user "$(id -u):$(id -g)" \
   -v "$PWD/state:/state" \
-  ghcr.io/0x04-guiltyspark/lemongate:v0.6.1 run
+  ghcr.io/0x04-guiltyspark/lemongate:latest run
 ```
 
 Add the appropriate SELinux label on Fedora. Keep state and secrets private; do not make them world-readable to solve ownership errors.
@@ -87,7 +89,7 @@ First [back up state](upgrades.md#1-back-up). Initialisation discovers addresses
 ```bash
 SERVER_NAME=$(hostname -s)
 HTTPS_PORT=9443
-IMAGE=ghcr.io/0x04-guiltyspark/lemongate:v0.6.1
+IMAGE=ghcr.io/0x04-guiltyspark/lemongate:latest
 lg systemctl --user stop lemongate &&
   lg podman run --rm --network host --hostname "$SERVER_NAME" \
     -v lemongate-state:/state \
@@ -164,7 +166,10 @@ Releases also include a checksummed Linux amd64 container archive. This works if
 ```bash
 # Download the release image archive and SHA256SUMS first.
 sha256sum --ignore-missing --check SHA256SUMS
-lg podman load < lemongate_0.6.1_linux_amd64_image.tar.gz
+read -r -p 'Release tag downloaded: ' RELEASE_TAG
+lg podman load < "lemongate_${RELEASE_TAG#v}_linux_amd64_image.tar.gz"
+lg podman tag "ghcr.io/0x04-guiltyspark/lemongate:${RELEASE_TAG}" \
+  ghcr.io/0x04-guiltyspark/lemongate:latest
 ```
 
 Then follow the [normal installation commands](install.md). The archive contains the same versioned image, not a separate installation method.

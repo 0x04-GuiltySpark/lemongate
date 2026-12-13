@@ -1,0 +1,10 @@
+-promscrape.config=/config/prometheus.yml
+-remoteWrite.url=https://YOUR_METRICS_RECEIVER/api/v1/write
+-remoteWrite.forcePromProto=true
+-remoteWrite.maxDiskUsagePerURL=1GB
+-remoteWrite.tmpDataPath=/queue
+-httpListenAddr=127.0.0.1:18429
+-enableMultitenancyViaHeaders=false
+-loggerTimezone=Etc/UTC
+-remoteWrite.basicAuth.username="YOUR_REMOTE_WRITE_USERNAME"
+-remoteWrite.basicAuth.passwordFile=/config/remote-password

@@ -187,6 +187,7 @@ collect_settings() {
         unset confirmation
         message 'Fresh install: prefer Podman; use the binary bundle if unavailable. Enable a user service at boot with lingering. Configure native Lemonade keys, loopback binding and allowed origins.'
     fi
+    collect_monitoring_settings
     printf 'Continue? [y/N]: ' >&3
     IFS= read -r -u 3 answer
     [[ $answer == y || $answer == Y ]] || fail 'Cancelled; nothing was installed.'
@@ -294,6 +295,7 @@ backup_installation() {
         if [[ $method == podman ]]; then
             gateway_podman inspect lemongate >"$backup/container.json"
             jq -er '.[0].Image' "$backup/container.json" >"$backup/previous-image.txt"
+            jq -r '.[0] | .ImageName // .Config.Image // .Image' "$backup/container.json" >"$backup/previous-image-reference.txt"
             jq -e '.[0].HostConfig.NetworkMode == "host" and .[0].Config.Cmd == ["run"]' "$backup/container.json" >/dev/null || fail 'Custom container network/command; use the manual upgrade guide.'
             state_mount=$(jq -er '.[0].Mounts | map(select(.Destination == "/state")) | if length == 1 then .[0] else error("state mount missing/ambiguous") end' "$backup/container.json")
             gateway_podman cp lemongate:/state/config.json - | tar -xO >"$work/gateway-config.json"
@@ -553,6 +555,256 @@ EOF
     fail 'Gateway HTTPS readiness failed. Inspect the lemongate account user service and journal; your private backup is retained.'
 }
 
+# ---- Optional Prometheus forwarding ----
+collect_monitoring_settings() {
+    monitoring_action=none
+    monitoring_dir=$base/monitoring
+    if [[ -f $monitoring_dir/settings.json ]]; then
+        monitoring_action=keep
+        printf 'Metrics forwarding is configured. Change its settings? [y/N]: ' >&3
+    else
+        printf 'Set up Prometheus metrics forwarding with vmagent? [y/N]: ' >&3
+    fi
+    IFS= read -r -u 3 answer || fail 'Input ended; nothing was installed.'
+    [[ $answer == y || $answer == Y ]] || return 0
+    monitoring_action=configure
+    while true; do
+        printf 'METRICS_REMOTE_WRITE_URL (https://...): ' >&3
+        IFS= read -r -u 3 metrics_url || fail 'Input ended.'
+        if [[ $metrics_url =~ ^https://[^/@[:space:]]+(/[^[:space:]]*)?$ && $metrics_url != *[[:cntrl:]]* && $metrics_url != *,* && $metrics_url != *\#* ]]; then break; fi
+        printf 'Use an HTTPS URL without embedded credentials, commas or fragments.\n' >&3
+    done
+    printf 'METRICS_REMOTE_WRITE_BASIC_AUTH_USER (Enter for no basic auth): ' >&3
+    IFS= read -r -u 3 metrics_user || fail 'Input ended.'
+    [[ $metrics_user != *[[:cntrl:]]* && $metrics_user != *,* ]] || fail 'Invalid remote-write username.'
+    metrics_password=''
+    if [[ -n $metrics_user ]]; then
+        printf 'METRICS_REMOTE_WRITE_BASIC_AUTH_PASS: ' >&3
+        IFS= read -rs -u 3 metrics_password || fail 'Input ended.'
+        printf '\n' >&3
+        [[ -n $metrics_password && $metrics_password != *[[:cntrl:]]* && $metrics_password != [[:space:]]* && $metrics_password != *[[:space:]] ]] || fail 'Use a non-empty password on one line, without surrounding whitespace.'
+    fi
+    printf 'NODE_CLUSTER [default]: ' >&3
+    IFS= read -r -u 3 metrics_cluster || fail 'Input ended.'
+    metrics_cluster=${metrics_cluster:-default}
+    [[ $metrics_cluster != *[[:cntrl:]]* ]] || fail 'Invalid cluster label.'
+    # Read only the installer's literal key format; never execute EnvironmentFile.
+    metrics_key=${api_key:-}
+    if [[ -z $metrics_key && -f $native_keys ]]; then
+        metrics_key=$(awk '/^LEMONADE_API_KEY=/ {sub(/^[^=]*=/, ""); value=$0} END {print value}' "$native_keys")
+    fi
+    if [[ ! $metrics_key =~ ^[A-Za-z0-9._~+/=-]{16,}$ ]]; then
+        prompt_secret 'LEMONADE_API_KEY (regular scrape key)' metrics_key
+    fi
+}
+
+write_monitoring_config() {
+    local destination=$1 target node timezone
+    target=$(printf '%s' "$origins" | jq -Rr 'split(",") | (map(select(test("^https://[0-9]+\\.[0-9]+\\.[0-9]+\\.[0-9]+:")))[0] // .[0])')
+    node=$(hostname -s)
+    timezone=$(timedatectl show -p Timezone --value 2>/dev/null || true)
+    if [[ -z $timezone ]]; then
+        timezone=$(readlink -f /etc/localtime 2>/dev/null || true)
+        timezone=${timezone#*/zoneinfo/}
+        [[ $timezone != /* ]] || timezone=Etc/UTC
+    fi
+    timezone=${timezone:-Etc/UTC}
+    [[ $timezone != *[[:cntrl:]]* ]] || fail 'Invalid host timezone.'
+    jq -n --arg node "$node" --arg cluster "$metrics_cluster" --arg target "${target#https://}" \
+        '{global:{scrape_interval:"10s",external_labels:{node_id:$node,node_name:$node,node_cluster:$cluster}},scrape_configs:[{job_name:"lemonade",scheme:"https",metrics_path:"/metrics",scrape_timeout:"8s",follow_redirects:false,authorization:{type:"Bearer",credentials_file:"/config/api-key"},tls_config:{ca_file:"/config/root.crt"},static_configs:[{targets:[$target]}]},{job_name:"vmagent",static_configs:[{targets:["127.0.0.1:18429"]}]}]}' >"$destination/prometheus.yml"
+    jq -n --arg url "$metrics_url" --arg user "$metrics_user" --arg cluster "$metrics_cluster" \
+        '{url:$url,user:$user,cluster:$cluster}' >"$destination/settings.json"
+    printf '%s\n' '-promscrape.config=/config/prometheus.yml' "-remoteWrite.url=$metrics_url" \
+        '-remoteWrite.forcePromProto=true' '-remoteWrite.maxDiskUsagePerURL=1GB' \
+        '-remoteWrite.tmpDataPath=/queue' '-httpListenAddr=127.0.0.1:18429' \
+        '-enableMultitenancyViaHeaders=false' "-loggerTimezone=$timezone" >"$destination/args"
+    if [[ -n $metrics_user ]]; then
+        # vmagent's array flag parser treats a quoted string as one value.
+        printf '%s\n' "-remoteWrite.basicAuth.username=$(jq -nr --arg user "$metrics_user" '$user|tojson')" \
+            '-remoteWrite.basicAuth.passwordFile=/config/remote-password' >>"$destination/args"
+    fi
+    printf '%s' "$metrics_key" >"$destination/api-key"
+    printf '%s' "$metrics_password" >"$destination/remote-password"
+    cat >"$destination/start.sh" <<'START'
+#!/bin/sh
+set -eu
+set --
+while IFS= read -r arg || [ -n "$arg" ]; do
+    set -- "$@" "$arg"
+done < /config/args
+exec /vmagent-prod "$@"
+START
+}
+
+monitoring_port_available() {
+    if command -v ss >/dev/null; then
+        [[ -z $(ss -H -ltn 'sport = :18429') ]]
+    else
+        if curl --noproxy '*' --silent --connect-timeout 1 --max-time 2 http://127.0.0.1:18429/ >/dev/null 2>&1; then return 1; fi
+        return 0
+    fi
+}
+
+on_monitoring_exit() {
+    local code=$?
+    trap - EXIT
+    if [[ $monitoring_success != true ]]; then
+        if [[ $monitoring_switched == true ]]; then
+            gateway_systemctl stop lemongate-metrics.service || true
+            gateway_podman rm lemongate-metrics >/dev/null || true
+            if [[ -n $monitoring_previous ]]; then gateway_podman rename "$monitoring_previous" lemongate-metrics || true; fi
+            if [[ -d $monitoring_dir ]]; then
+                as_account lemongate "$gateway_home" tar -C "$monitoring_dir" -cpf - . >"$backup/failed-monitoring.tar" || true
+                as_account lemongate "$gateway_home" rm -rf -- "$monitoring_dir"
+            fi
+            if [[ -f $backup/monitoring.tar ]]; then
+                as_account lemongate "$gateway_home" mkdir -m 700 "$monitoring_dir"
+                as_account lemongate "$gateway_home" tar -C "$monitoring_dir" --no-same-owner -xpf - <"$backup/monitoring.tar"
+            fi
+            if [[ -f $backup/metrics.service ]]; then
+                # shellcheck disable=SC2016
+                as_account lemongate "$gateway_home" sh -c 'umask 077; cat > "$1"' sh "$metrics_unit" <"$backup/metrics.service"
+            else
+                gateway_systemctl disable lemongate-metrics.service || true
+                as_account lemongate "$gateway_home" rm -f "$metrics_unit"
+            fi
+            gateway_systemctl daemon-reload || true
+            if [[ $monitoring_was_running == true ]]; then gateway_systemctl start lemongate-metrics.service || true; fi
+        fi
+        if [[ $monitoring_switched != true && $monitoring_stopped == true && $monitoring_was_running == true ]]; then
+            gateway_systemctl start lemongate-metrics.service || true
+        fi
+        gateway_podman rm --ignore "$monitoring_candidate" >/dev/null || true
+        printf 'Metrics setup did not complete. LemonGate remains running; inspect the metrics user service and rerun setup.\n' >&2
+    fi
+    [[ -z $monitoring_stage ]] || as_account lemongate "$gateway_home" rm -rf -- "$monitoring_stage"
+    unset metrics_key metrics_password
+    exit "$code"
+}
+
+# The collector transaction intentionally isolates its credentials and exit trap.
+# shellcheck disable=SC2030
+setup_monitoring() (
+    [[ ${monitoring_action:-none} != none ]] || return 0
+    message 'Setting up rootless vmagent metrics forwarding.'
+    local monitoring_success=false monitoring_switched=false monitoring_was_running=false monitoring_stopped=false
+    local monitoring_previous='' monitoring_stage='' monitoring_candidate="lemongate-metrics-new-$$"
+    local metrics_unit metrics_key=${metrics_key:-} metrics_password=${metrics_password:-}
+    metrics_unit="$(dirname "$unit_file")/lemongate-metrics.service"
+    trap on_monitoring_exit EXIT
+    # Rootless Podman may also host the collector alongside a binary gateway.
+    if ! command -v podman >/dev/null; then install_packages podman; fi
+    prepare_subids
+    gateway_podman info >/dev/null || fail 'Metrics requires working rootless Podman.'
+    local monitoring_image=docker.io/victoriametrics/vmagent:latest
+    local prepared
+    prepared=$(mktemp -d "$work/monitoring.XXXXXXXX")
+    if [[ $monitoring_action == keep ]]; then
+        metrics_url=$(as_account lemongate "$gateway_home" cat "$monitoring_dir/settings.json" | jq -er .url)
+        metrics_user=$(as_account lemongate "$gateway_home" cat "$monitoring_dir/settings.json" | jq -r .user)
+        metrics_cluster=$(as_account lemongate "$gateway_home" cat "$monitoring_dir/settings.json" | jq -r .cluster)
+        metrics_key=$(as_account lemongate "$gateway_home" cat "$monitoring_dir/api-key")
+        metrics_password=$(as_account lemongate "$gateway_home" cat "$monitoring_dir/remote-password")
+    fi
+    write_monitoring_config "$prepared"
+    if [[ $method == podman ]]; then
+        gateway_podman exec lemongate /usr/local/bin/lemongate export-ca >"$prepared/root.crt"
+    else
+        as_account lemongate "$gateway_home" "$bundle_link/bin/lemongate" export-ca --state "$base/state" >"$prepared/root.crt"
+    fi
+    if [[ -d $monitoring_dir ]]; then
+        as_account lemongate "$gateway_home" tar -C "$monitoring_dir" -cpf - . >"$backup/monitoring.tar"
+    fi
+    if [[ -e $metrics_unit ]]; then
+        as_account lemongate "$gateway_home" cat "$metrics_unit" >"$backup/metrics.service"
+        grep -q '^# Managed by LemonGate install.sh$' "$backup/metrics.service" || fail 'The metrics service is customised; use the manual guide.'
+    fi
+    if gateway_podman container exists lemongate-metrics; then
+        [[ -f $backup/metrics.service && -f $monitoring_dir/settings.json ]] || fail 'Unmanaged metrics container; use the manual guide.'
+    else
+        monitoring_port_available || fail 'Port 18429 is occupied. Stop the other collector or use the Compose guide; LemonGate is running.'
+    fi
+    gateway_podman pull "$monitoring_image"
+    monitoring_stage=$(as_account lemongate "$gateway_home" mktemp -d "$base/.monitoring.XXXXXXXX")
+    local file
+    for file in settings.json prometheus.yml args start.sh api-key remote-password root.crt; do
+        # shellcheck disable=SC2016 # Destination is interpreted after dropping identity.
+        as_account lemongate "$gateway_home" sh -c 'umask 077; cat > "$1"' sh "$monitoring_stage/$file" <"$prepared/$file"
+    done
+    # Check the generated scrape file before touching a working collector.
+    gateway_podman run --rm --network none -v "$monitoring_stage:/config:ro,Z" "$monitoring_image" \
+        -promscrape.config=/config/prometheus.yml -promscrape.config.dryRun >/dev/null
+    gateway_podman volume create lemongate-metrics-queue >/dev/null
+    if gateway_podman container exists lemongate-metrics; then
+        if gateway_systemctl is-active --quiet lemongate-metrics.service; then monitoring_was_running=true; fi
+        monitoring_stopped=true
+        gateway_systemctl stop lemongate-metrics.service
+        local previous_name="lemongate-metrics-previous-$$"
+        gateway_podman rename lemongate-metrics "$previous_name"
+        monitoring_previous=$previous_name
+    fi
+    monitoring_switched=true
+    as_account lemongate "$gateway_home" rm -rf -- "$monitoring_dir"
+    as_account lemongate "$gateway_home" mv -T "$monitoring_stage" "$monitoring_dir"
+    monitoring_stage=''
+    gateway_podman create --name "$monitoring_candidate" --network host --user 0:0 --read-only \
+        --cap-drop ALL --security-opt no-new-privileges --tmpfs /tmp:rw,noexec,nosuid,size=16m \
+        --entrypoint /bin/sh -v "$monitoring_dir:/config:ro,Z" \
+        -v lemongate-metrics-queue:/queue "$monitoring_image" /config/start.sh >/dev/null
+    gateway_podman rename "$monitoring_candidate" lemongate-metrics
+    cat >"$work/metrics-unit" <<EOF
+# Managed by LemonGate install.sh
+[Unit]
+Description=LemonGate Prometheus forwarding
+After=lemongate.service
+[Service]
+ExecStart=$(unit_quote "$(command -v podman)") start --attach lemongate-metrics
+ExecStop=$(unit_quote "$(command -v podman)") stop --ignore --time 10 lemongate-metrics
+Restart=always
+RestartSec=5
+TimeoutStopSec=30
+[Install]
+WantedBy=default.target
+EOF
+    # shellcheck disable=SC2016
+    as_account lemongate "$gateway_home" sh -c 'umask 077; cat > "$1"' sh "$metrics_unit" <"$work/metrics-unit"
+    gateway_systemctl daemon-reload
+    gateway_systemctl enable --now lemongate-metrics.service
+    local ready=false attempt
+    for attempt in {1..20}; do
+        if curl --noproxy '*' --fail --silent --show-error --max-time 2 http://127.0.0.1:18429/health >/dev/null 2>&1 &&
+            [[ $(gateway_podman inspect --format '{{.State.Running}}' lemongate-metrics) == true ]] &&
+            gateway_systemctl is-active --quiet lemongate-metrics.service; then
+            ready=true
+            break
+        fi
+        sleep 1
+    done
+    "$ready" || fail 'The metrics listener did not become ready.'
+    monitoring_success=true
+    if [[ -n $monitoring_previous ]]; then gateway_podman rm "$monitoring_previous" >/dev/null; fi
+    printf 'Metrics forwarding is running. Check http://127.0.0.1:18429/targets and your remote metrics backend.\n'
+)
+
+# Remove only stopped installer snapshots and unused images from this project.
+postinstall_cleanup() {
+    [[ $method == podman ]] || return 0
+    message 'Removing stopped gateway snapshots and unused LemonGate images.'
+    local current container candidate
+    current=$(gateway_podman inspect --format '{{.Image}}' lemongate) || return 0
+    current=${current#sha256:}
+    while IFS= read -r container; do
+        [[ -n $container ]] || continue
+        # No force: a container started by another process is retained.
+        gateway_podman rm "$container" >/dev/null || printf 'Retained gateway snapshot still in use: %s\n' "$container" >&2
+    done < <(gateway_podman ps -a --filter status=exited --filter 'name=^lemongate-previous-' --format '{{.ID}}')
+    while IFS= read -r candidate; do
+        [[ -n $candidate && ${candidate#sha256:} != "$current" ]] || continue
+        gateway_podman image rm "$candidate" >/dev/null 2>&1 || printf 'Retained LemonGate image still referenced: %s\n' "$candidate" >&2
+    done < <(gateway_podman images --no-trunc --filter 'label=org.opencontainers.image.source=https://github.com/0x04-GuiltySpark/lemongate' --format '{{.ID}}' | sort -u)
+    old_container=''
+}
+
 finish_install() {
     mkdir -p "$config_home"
     printf '%s\n' "$version" >"$config_home/version.new"
@@ -567,13 +819,12 @@ finish_install() {
     printf 'Trust the public CA on your laptop: https://github.com/%s/blob/main/docs/trust.md\n' "$REPOSITORY"
     printf 'Hostname aliases need LAN DNS or Avahi (.local); direct IP access needs neither. See docs/networking.md.\n'
     printf 'Permit your configured HTTPS TCP port through the LAN firewall; see docs/troubleshooting.md.\nRerun the same installer to upgrade or reinstall.\n'
-    if [[ -n $old_container ]]; then printf 'Previous stopped container retained: %s (remove after checking browser/harness access).\n' "$old_container"; fi
 }
 
 on_exit() {
     local code=$?
     trap - EXIT
-    unset api_key admin_key browser_password
+    unset api_key admin_key browser_password metrics_key metrics_password
     if [[ ${success:-false} != true && -n ${backup:-} ]]; then
         printf '\nInstallation did not complete. Private recovery backup: %s\n' "$backup" >&2
         if [[ ${native_changed:-false} == true ]]; then
@@ -617,7 +868,8 @@ main() {
     export LC_ALL=C
     set +x
     set +a
-    export -n api_key admin_key browser_password confirmation
+    # shellcheck disable=SC2031 # Clear export flags in the parent before collecting credentials.
+    export -n api_key admin_key browser_password confirmation metrics_key metrics_password
     umask 077
     preflight
     exec 3<>/dev/tty || fail 'An interactive terminal is required.'
@@ -647,6 +899,8 @@ main() {
     if ! "$existing"; then configure_native; fi
     start_gateway
     finish_install
+    postinstall_cleanup
+    setup_monitoring
 }
 
 if [[ ${BASH_SOURCE[0]:-} == "$0" || -z ${BASH_SOURCE[0]:-} ]]; then main "$@"; fi

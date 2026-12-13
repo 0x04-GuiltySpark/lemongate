@@ -63,6 +63,7 @@ fixture() {
     events=$fixture_root/events
     : >"$events"
     arch=amd64 package_manager=dnf method='' existing=false
+    monitoring_action=none
     success=false native_changed=false started_new=false gateway_stopped=false
     backup='' old_container='' stage=''
     mock_podman=true mock_package=true mock_unit=true mock_ready=true mock_bad_checksum=false mock_create_fail=false
@@ -447,7 +448,7 @@ case_native_rollback() (
 case_prompts() (
     fixture
     local_index=0
-    answers=("" 9443 short regular-key-fixture-12345 admin-key-fixture-12345 browser-password-fixture-12345 browser-password-fixture-12345 y)
+    answers=("" 9443 short regular-key-fixture-12345 admin-key-fixture-12345 browser-password-fixture-12345 browser-password-fixture-12345 n y)
     # A read fixture keeps prompt I/O separate from a piped installer body.
     # shellcheck disable=SC2317
     read() {
@@ -458,7 +459,7 @@ case_prompts() (
     }
     exec 3>/dev/null
     collect_settings
-    [[ $port == 9443 && $api_key == regular-key-fixture-12345 && $local_index == 8 ]]
+    [[ $port == 9443 && $api_key == regular-key-fixture-12345 && $local_index == 9 ]]
     if grep -q '^sudo ' "$events"; then exit 1; fi
     printf 'PASS prompts validate secrets before host changes\n'
 )
@@ -605,3 +606,181 @@ case_subid_allocation
 case_readiness_diagnostics
 case_wrong_network_refused
 case_default_mount_options
+case_monitoring_prompts() (
+    fixture
+    umask 077
+    exec 3>/dev/null
+    local_index=0
+    # shellcheck disable=SC2016 # Dollar sign is a literal password character.
+    answers=(y http://insecure.invalid https://receiver.test/api/v1/write 'metrics user' 'synthetic pass$word' '')
+    # shellcheck disable=SC2317 # Invoked indirectly by installer prompts.
+    read() {
+        local read_target=${!#}
+        ((local_index < ${#answers[@]})) || return 1
+        printf -v "$read_target" '%s' "${answers[local_index]}"
+        local_index=$((local_index + 1))
+    }
+    collect_monitoring_settings
+    [[ $monitoring_action == configure && $metrics_cluster == default && $metrics_key == "$api_key" ]]
+    [[ $metrics_url == https://receiver.test/api/v1/write && $local_index == 6 ]]
+    mkdir -p "$work/generated"
+    origins='https://fixture:9443,https://192.0.2.10:9443'
+    write_monitoring_config "$work/generated"
+    jq -e '.global.scrape_interval == "10s" and .global.external_labels.node_cluster == "default" and .scrape_configs[0].static_configs[0].targets == ["192.0.2.10:9443"] and .scrape_configs[0].follow_redirects == false' "$work/generated/prometheus.yml" >/dev/null
+    if grep -qF "$metrics_password" "$work/generated/args"; then exit 1; fi
+    grep -qx -- '-remoteWrite.maxDiskUsagePerURL=1GB' "$work/generated/args"
+    [[ $(stat -c %a "$work/generated/remote-password") == 600 ]]
+    printf 'PASS metrics prompts validate HTTPS and generate private credentials, labels and limits\n'
+)
+
+monitoring_fixture() {
+    fixture
+    method=podman monitoring_action=configure
+    monitoring_dir=$base/monitoring
+    metrics_url=https://receiver.test/write metrics_user=fixture-user metrics_password=fixture-secret
+    metrics_key=regular-metrics-key-fixture metrics_cluster=fixture-cluster
+    origins=https://fixture:9443
+    backup=$(mktemp -d "$backup_root/metrics.XXXXXXXX")
+    mkdir -p "$(dirname "$unit_file")"
+    mock_metrics_dry_run=true mock_metrics_health=true mock_metrics_rename=true mock_metrics_process=true
+    mock_metrics_port_free=true
+    monitoring_port_available() { "$mock_metrics_port_free"; }
+    gateway_podman() {
+        printf 'metrics podman %s\n' "$*" >>"$events"
+        case $1 in
+        info | pull | volume) : ;;
+        exec) printf 'fixture-public-ca\n' ;;
+        inspect) printf '%s\n' "$mock_metrics_process" ;;
+        run) "$mock_metrics_dry_run" ;;
+        container) [[ -e $fixture_root/mock-containers/lemongate-metrics ]] ;;
+        create) touch "$fixture_root/mock-containers/$3" ;;
+        rename)
+            "$mock_metrics_rename" || return 42
+            mv "$fixture_root/mock-containers/$2" "$fixture_root/mock-containers/$3"
+            ;;
+        rm) rm -f "$fixture_root/mock-containers/${!#}" ;;
+        *) return 92 ;;
+        esac
+    }
+    gateway_systemctl() {
+        printf 'metrics service %s\n' "$*" >>"$events"
+        case $1 in
+        is-active) [[ -e $fixture_root/metrics-running ]] ;;
+        stop) rm -f "$fixture_root/metrics-running" ;;
+        enable | start) touch "$fixture_root/metrics-running" ;;
+        esac
+    }
+    curl() { "$mock_metrics_health"; }
+}
+
+case_monitoring_reinstall() (
+    monitoring_fixture
+    setup_monitoring
+    [[ -e $fixture_root/mock-containers/lemongate-metrics && -e $fixture_root/metrics-running ]]
+    cmp "$monitoring_dir/remote-password" <(printf '%s' "$metrics_password")
+    grep -q -- '--network none' "$events"
+    grep -q -- '--read-only --cap-drop ALL' "$events"
+    [[ $(stat -c %a "$monitoring_dir/api-key") == 600 ]]
+    if grep -q 'fixture-secret\|regular-metrics-key-fixture' "$events"; then exit 1; fi
+    # New installer invocation, same queue and saved credentials.
+    work=$(mktemp -d "$fixture_root/next.XXXXXXXX")
+    monitoring_action=keep
+    metrics_key=ignored metrics_password=ignored
+    setup_monitoring
+    [[ $(cat "$monitoring_dir/remote-password") == fixture-secret && $(cat "$monitoring_dir/api-key") == regular-metrics-key-fixture ]]
+    [[ -e $fixture_root/mock-containers/lemongate-metrics && -e $fixture_root/metrics-running ]]
+    if grep -q 'volume rm\|--force' "$events"; then exit 1; fi
+    printf 'PASS metrics setup and reinstall retain credentials and persistent queue\n'
+)
+
+case_monitoring_recovery() (
+    monitoring_fixture
+    mock_metrics_port_free=false
+    set +e
+    (
+        set -e
+        setup_monitoring
+    ) >"$work/port-failure" 2>&1
+    code=$?
+    set -e
+    [[ $code != 0 && ! -e $monitoring_dir ]]
+    if grep -q 'metrics service stop\|metrics podman create' "$events"; then exit 1; fi
+    mock_metrics_port_free=true
+    setup_monitoring
+    work=$(mktemp -d "$fixture_root/next.XXXXXXXX")
+    cp "$monitoring_dir/settings.json" "$fixture_root/prior-settings"
+    cp "$(dirname "$unit_file")/lemongate-metrics.service" "$fixture_root/prior-unit"
+    metrics_cluster=changed mock_metrics_dry_run=false
+    : >"$events"
+    set +e
+    (
+        set -e
+        setup_monitoring
+    ) >"$work/failure" 2>&1
+    code=$?
+    set -e
+    [[ $code != 0 && -e $fixture_root/metrics-running ]]
+    cmp "$monitoring_dir/settings.json" "$fixture_root/prior-settings"
+    if grep -q 'metrics service stop' "$events"; then exit 1; fi
+    mock_metrics_dry_run=true mock_metrics_rename=false
+    set +e
+    (
+        set -e
+        setup_monitoring
+    ) >"$work/rename-failure" 2>&1
+    code=$?
+    set -e
+    [[ $code != 0 && -e $fixture_root/metrics-running && -e $fixture_root/mock-containers/lemongate-metrics ]]
+    cmp "$monitoring_dir/settings.json" "$fixture_root/prior-settings"
+    grep -q 'metrics service stop lemongate-metrics.service' "$events"
+    mock_metrics_rename=true mock_metrics_health=true mock_metrics_process=false
+    : >"$events"
+    set +e
+    (
+        set -e
+        setup_monitoring
+    ) >"$work/failure" 2>&1
+    code=$?
+    set -e
+    [[ $code != 0 && -e $fixture_root/metrics-running && -e $fixture_root/mock-containers/lemongate-metrics ]]
+    cmp "$monitoring_dir/settings.json" "$fixture_root/prior-settings"
+    cmp "$(dirname "$unit_file")/lemongate-metrics.service" "$fixture_root/prior-unit"
+    grep -q 'LemonGate remains running' "$work/failure"
+    grep -q 'metrics service enable --now lemongate-metrics.service' "$events"
+    grep -q 'metrics podman rename lemongate-metrics-previous-' "$events"
+    if grep -q 'stop lemongate.service' "$events"; then exit 1; fi
+    printf 'PASS collector validation/startup failures preserve gateway and restore prior collector\n'
+)
+
+case_scoped_image_cleanup() (
+    fixture
+    method=podman
+    old_container=lemongate-previous-fixture
+    gateway_podman() {
+        printf 'cleanup %s\n' "$*" >>"$events"
+        case $1 in
+        inspect) printf 'sha256:current\n' ;;
+        ps)
+            [[ $* == *'status=exited'* && $* == *'name=^lemongate-previous-'* ]]
+            printf 'stopped-snapshot\n'
+            ;;
+        images)
+            [[ $* == *'label=org.opencontainers.image.source=https://github.com/0x04-GuiltySpark/lemongate'* ]]
+            printf 'sha256:current\nsha256:unused\nsha256:busy\n'
+            ;;
+        rm) [[ $2 == stopped-snapshot ]] ;;
+        image) [[ $* == 'image rm sha256:unused' ]] ;;
+        esac
+    }
+    postinstall_cleanup >"$work/cleanup" 2>&1
+    grep -q '^cleanup image rm sha256:unused$' "$events"
+    if grep -q 'image rm sha256:current\|--force\|volume rm' "$events"; then exit 1; fi
+    grep -q 'Retained LemonGate image still referenced: sha256:busy' "$work/cleanup"
+    [[ -z $old_container ]]
+    printf 'PASS cleanup removes only stopped gateway snapshots and unused project images\n'
+)
+
+case_monitoring_prompts
+case_monitoring_reinstall
+case_monitoring_recovery
+case_scoped_image_cleanup

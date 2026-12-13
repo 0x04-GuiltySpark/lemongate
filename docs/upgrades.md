@@ -2,6 +2,8 @@
 
 For server commands, first define `lg` from [service account setup](service-account.md#3-enable-startup-and-define-lg). It runs Podman and user services as `lemongate` using sudo.
 
+After successful readiness, guided Podman upgrades remove stopped installer snapshots and unused LemonGate images. State volumes and private backups remain. Repull the prior image reference saved in `previous-image-reference.txt` if you need to restore a guided snapshot; images used by other containers are retained.
+
 For guided upgrades, rerun the [README quickstart](../README.md#quick-start-or-upgrade) with sudo. It keeps the detected method, credentials and CA, takes a private stopped-state backup and reinstalls the latest release even when unchanged. Gateway commands always run as `lemongate`. Container upgrades explicitly recreate host networking and retain supported volume/bind mounts, read-only settings and SELinux labels; custom container options use the manual process.
 
 The commands below are the **manual Podman process** for a service-account installation. Allow a short interruption. Keep existing state and external mount paths.
@@ -33,10 +35,10 @@ Continue only if every command succeeded. The backup is taken with the service s
 
 ## 2. Replace the container
 
-Choose a tag from [Releases](https://github.com/0x04-GuiltySpark/lemongate/releases) and read its release notes. Replace `REPLACE_WITH_RELEASE_TAG` below, for example with `v0.6.1`:
+Choose a tag from [Releases](https://github.com/0x04-GuiltySpark/lemongate/releases) and read its release notes. The example follows `latest`; choose an immutable tag from that page when you need a pinned deployment:
 
 ```bash
-IMAGE=ghcr.io/0x04-guiltyspark/lemongate:REPLACE_WITH_RELEASE_TAG
+IMAGE=ghcr.io/0x04-guiltyspark/lemongate:latest
 lg podman pull "$IMAGE" &&
   lg systemctl --user stop lemongate &&
   lg podman rm lemongate &&

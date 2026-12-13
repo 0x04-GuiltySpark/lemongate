@@ -23,7 +23,7 @@ Generate each API key with your password manager or run `openssl rand -hex 32` t
 ```bash
 SERVER_NAME=$(hostname -s)
 HTTPS_PORT=8443
-IMAGE=ghcr.io/0x04-guiltyspark/lemongate:v0.6.1
+IMAGE=ghcr.io/0x04-guiltyspark/lemongate:latest
 ```
 
 Change `HTTPS_PORT` now to choose another unprivileged port, such as 9443. Optionally [install Avahi](networking.md#install-avahi-on-the-server) for `.local` discovery without router DNS.

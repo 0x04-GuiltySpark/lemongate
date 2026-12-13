@@ -1,0 +1,17 @@
+# Alternative to the installer's lemongate-metrics user service. Do not run both.
+services:
+  vmagent:
+    image: docker.io/victoriametrics/vmagent:latest
+    network_mode: host
+    user: '0:0'
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    tmpfs: [/tmp:rw,noexec,nosuid,size=16m]
+    entrypoint: [/bin/sh, /config/start.sh]
+    volumes:
+      - ${VMAGENT_CONFIG_DIR:?Set the directory containing args and scrape credentials}:/config:ro,Z
+      - vmagent-queue:/queue
+volumes:
+  vmagent-queue:

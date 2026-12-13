@@ -12,7 +12,7 @@ First complete [service account setup](service-account.md) and define `lg`. Crea
 ```bash
 SERVER_NAME=$(hostname -s)
 HTTPS_PORT=8443
-IMAGE=ghcr.io/0x04-guiltyspark/lemongate:v0.6.1
+IMAGE=ghcr.io/0x04-guiltyspark/lemongate:latest
 lg podman volume create lemongate-state
 lg podman run --rm --network host --hostname "$SERVER_NAME" \
   -v lemongate-state:/state -v "/var/lib/lemongate/secrets:/secrets:ro,Z" \
