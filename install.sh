@@ -625,8 +625,9 @@ collect_monitoring_settings() {
 }
 
 write_monitoring_config() {
-    local destination=$1 target node timezone
-    target=$(printf '%s' "$origins" | jq -Rr 'split(",") | (map(select(test("^https://[0-9]+\\.[0-9]+\\.[0-9]+\\.[0-9]+:")))[0] // .[0])')
+    local destination=$1 target=${metrics_upstream:?Native loopback URL is required} instance node timezone
+    [[ $target =~ ^http://(localhost|127\.([0-9]{1,3}\.){2}[0-9]{1,3}|\[[0:]+1\])(:[0-9]{1,5})?$ ]] || fail 'Local metrics must use the configured HTTP loopback upstream.'
+    instance=$(printf '%s' "$origins" | jq -Rr 'split(",") | (map(select(test("^https://[0-9]+\\.[0-9]+\\.[0-9]+\\.[0-9]+:")))[0] // .[0])')
     node=$(hostname -s)
     timezone=$(timedatectl show -p Timezone --value 2>/dev/null || true)
     if [[ -z $timezone ]]; then
@@ -636,8 +637,8 @@ write_monitoring_config() {
     fi
     timezone=${timezone:-Etc/UTC}
     [[ $timezone != *[[:cntrl:]]* ]] || fail 'Invalid host timezone.'
-    jq -n --arg node "$node" --arg cluster "$metrics_cluster" --arg target "${target#https://}" \
-        '{global:{scrape_interval:"10s",external_labels:{node_id:$node,node_name:$node,node_cluster:$cluster}},scrape_configs:[{job_name:"lemonade",scheme:"https",metrics_path:"/metrics",scrape_timeout:"8s",follow_redirects:false,authorization:{type:"Bearer",credentials_file:"/config/api-key"},tls_config:{ca_file:"/config/root.crt"},static_configs:[{targets:[$target]}]},{job_name:"vmagent",static_configs:[{targets:["127.0.0.1:18429"]}]}]}' >"$destination/prometheus.yml"
+    jq -n --arg node "$node" --arg cluster "$metrics_cluster" --arg target "${target#http://}" --arg instance "${instance#https://}" \
+        '{global:{scrape_interval:"10s",external_labels:{node_id:$node,node_name:$node,node_cluster:$cluster}},scrape_configs:[{job_name:"lemonade",scheme:"http",metrics_path:"/metrics",scrape_timeout:"8s",follow_redirects:false,authorization:{type:"Bearer",credentials_file:"/config/api-key"},static_configs:[{targets:[$target]}],relabel_configs:[{target_label:"instance",replacement:$instance}]},{job_name:"vmagent",static_configs:[{targets:["127.0.0.1:18429"]}]}]}' >"$destination/prometheus.yml"
     jq -n --arg url "$metrics_url" --arg user "$metrics_user" --arg cluster "$metrics_cluster" \
         '{url:$url,user:$user,cluster:$cluster}' >"$destination/settings.json"
     printf '%s\n' '-promscrape.config=/config/prometheus.yml' "-remoteWrite.url=$metrics_url" \
@@ -732,12 +733,14 @@ setup_monitoring() (
         metrics_key=$(as_account lemongate "$gateway_home" cat "$monitoring_dir/api-key")
         metrics_password=$(as_account lemongate "$gateway_home" cat "$monitoring_dir/remote-password")
     fi
-    write_monitoring_config "$prepared"
+    # The collector is on this host: avoid the LAN gateway and its anonymous probes.
     if [[ $method == podman ]]; then
-        gateway_podman exec lemongate /usr/local/bin/lemongate export-ca >"$prepared/root.crt"
+        gateway_podman cp lemongate:/state/config.json - | tar -xO >"$work/monitoring-gateway.json"
     else
-        as_account lemongate "$gateway_home" "$bundle_link/bin/lemongate" export-ca --state "$base/state" >"$prepared/root.crt"
+        as_account lemongate "$gateway_home" cat "$base/state/config.json" >"$work/monitoring-gateway.json"
     fi
+    metrics_upstream=$(jq -er .upstream "$work/monitoring-gateway.json")
+    write_monitoring_config "$prepared"
     if [[ -d $monitoring_dir ]]; then
         as_account lemongate "$gateway_home" tar -C "$monitoring_dir" -cpf - . >"$backup/monitoring.tar"
     fi
@@ -753,7 +756,7 @@ setup_monitoring() (
     gateway_podman pull "$monitoring_image"
     monitoring_stage=$(as_account lemongate "$gateway_home" mktemp -d "$base/.monitoring.XXXXXXXX")
     local file
-    for file in settings.json prometheus.yml args start.sh api-key remote-password root.crt; do
+    for file in settings.json prometheus.yml args start.sh api-key remote-password; do
         # shellcheck disable=SC2016 # Destination is interpreted after dropping identity.
         as_account lemongate "$gateway_home" sh -c 'umask 077; cat > "$1"' sh "$monitoring_stage/$file" <"$prepared/$file"
     done

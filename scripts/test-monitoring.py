@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Exercise generated collector settings with real vmagent and synthetic TLS peers."""
+"""Exercise generated collector settings with real vmagent and native HTTP and remote-write TLS peers."""
 
 import base64
 import http.server
@@ -20,6 +20,7 @@ def main():
     received = threading.Event()
     scraped = threading.Event()
     requests = []
+    scrape_requests = []
     host = os.environ.get("VMAGENT_TEST_HOST", "127.0.0.1")
     api_key = "synthetic-regular-key-12345"
     username = 'metrics user:"quoted"'
@@ -33,6 +34,7 @@ def main():
             pass
 
         def do_GET(self):
+            scrape_requests.append((self.path, self.headers.get("Authorization")))
             if (
                 self.path != "/metrics"
                 or self.headers.get("Authorization") != "Bearer " + api_key
@@ -86,10 +88,13 @@ def main():
         context.load_cert_chain(config / "root.crt", config / "key.pem")
         peer.socket = context.wrap_socket(peer.socket, server_side=True)
         threading.Thread(target=peer.serve_forever, daemon=True).start()
+        native = http.server.ThreadingHTTPServer((host, 0), Peer)
+        threading.Thread(target=native.serve_forever, daemon=True).start()
         origin = f"https://{host}:{peer.server_port}"
         env = dict(
             os.environ,
             origins=origin,
+            metrics_upstream=f"http://127.0.0.1:{native.server_port}",
             metrics_url=origin + "/write",
             metrics_user=username,
             metrics_password=password,
@@ -113,6 +118,19 @@ def main():
         settings = json.loads((config / "prometheus.yml").read_text())
         assert settings["global"]["scrape_interval"] == "10s"
         assert settings["global"]["external_labels"]["node_cluster"] == "test cluster"
+        job = settings["scrape_configs"][0]
+        assert job["scheme"] == "http" and "tls_config" not in job
+        assert job["static_configs"][0]["targets"] == [
+            f"127.0.0.1:{native.server_port}"
+        ]
+        assert job["relabel_configs"] == [
+            {"target_label": "instance", "replacement": origin.removeprefix("https://")}
+        ]
+        # Johnson's inner Docker host has a separate loopback namespace. Only the
+        # fixture destination is remapped; production output was checked above.
+        if host != "127.0.0.1":
+            job["static_configs"][0]["targets"] = [f"{host}:{native.server_port}"]
+            (config / "prometheus.yml").write_text(json.dumps(settings))
         assert password not in (config / "args").read_text()
         container = "lemongate-metrics-test-" + uuid.uuid4().hex[:10]
         queue = config / "queue"
@@ -167,12 +185,15 @@ def main():
                 check=True,
                 stdout=subprocess.DEVNULL,
             )
-            assert scraped.wait(25), "TLS/Bearer scrape did not arrive"
+            assert scraped.wait(25), "Native HTTP/Bearer scrape did not arrive"
             assert received.wait(25), "Authenticated remote write did not arrive"
             path, headers, body = next(
                 r for r in requests if r[1].get("Authorization") == expected_auth
             )
             assert path == "/write" and body
+            assert scrape_requests and all(
+                r == ("/metrics", "Bearer " + api_key) for r in scrape_requests
+            ), "Unexpected unauthenticated probe or discovery request"
             assert headers["Content-Encoding"] == "snappy"
             assert headers["Content-Type"] == "application/x-protobuf"
             assert headers["X-Prometheus-Remote-Write-Version"] == "0.1.0"
@@ -181,7 +202,7 @@ def main():
             )[0]
             assert password not in json.dumps(inspect["Config"])
             print(
-                "PASS real vmagent: generated config, CA/Bearer scrape, quoted basic auth, Prometheus remote write and private password file"
+                "PASS real vmagent: generated loopback config, HTTP/Bearer scrape without probes, quoted basic auth, Prometheus remote write and private password file"
             )
         except Exception:
             subprocess.run(["docker", "logs", "--tail", "35", container], check=False)
@@ -193,6 +214,8 @@ def main():
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL,
             )
+            native.shutdown()
+            native.server_close()
             peer.shutdown()
             peer.server_close()
 

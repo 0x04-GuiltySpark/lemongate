@@ -34,7 +34,7 @@ case $operation in
   [[ -s $password ]]
   alias_json=$(printf '%s\n' "${aliases[@]}" | jq -R . | jq -s .)
   jq -n --arg origin "${origin:-https://fixture:$port}" --arg admin "$state/credentials/admin" --argjson aliases "$alias_json" \
-   '{origin:$origin,aliases:$aliases,admin_key_file:$admin,password_hash:"fixture-hash",tls:"internal"}' > "$state/config.json" ;;
+   '{origin:$origin,aliases:$aliases,admin_key_file:$admin,password_hash:"fixture-hash",tls:"internal",upstream:"http://127.0.0.1:13305"}' > "$state/config.json" ;;
  origins) jq -r '[.origin]+(.aliases//[]) | join(",")' "$state/config.json" ;;
  export-ca) printf 'fixture-public-ca\n' ;;
  *) exit 3 ;;
@@ -626,9 +626,15 @@ case_monitoring_prompts() (
     [[ $metrics_url == https://receiver.test/api/v1/write && $local_index == 6 ]]
     mkdir -p "$work/generated"
     origins='https://fixture:9443,https://192.0.2.10:9443'
+    metrics_upstream='http://[::1]:13305'
     write_monitoring_config "$work/generated"
-    jq -e '.global.scrape_interval == "10s" and .global.external_labels.node_cluster == "default" and .scrape_configs[0].static_configs[0].targets == ["192.0.2.10:9443"] and .scrape_configs[0].follow_redirects == false' "$work/generated/prometheus.yml" >/dev/null
+    jq -e '.global.scrape_interval == "10s" and .global.external_labels.node_cluster == "default" and .scrape_configs[0].scheme == "http" and .scrape_configs[0].static_configs[0].targets == ["[::1]:13305"] and .scrape_configs[0].relabel_configs[0].replacement == "192.0.2.10:9443" and (.scrape_configs[0] | has("tls_config") | not) and .scrape_configs[0].follow_redirects == false' "$work/generated/prometheus.yml" >/dev/null
     if grep -qF "$metrics_password" "$work/generated/args"; then exit 1; fi
+    if (
+        metrics_upstream='http://192.0.2.10:13305'
+        write_monitoring_config "$work/generated"
+    ) >"$work/remote-target" 2>&1; then exit 1; fi
+    grep -q 'loopback upstream' "$work/remote-target"
     grep -qx -- '-remoteWrite.maxDiskUsagePerURL=1GB' "$work/generated/args"
     [[ $(stat -c %a "$work/generated/remote-password") == 600 ]]
     printf 'PASS metrics prompts validate HTTPS and generate private credentials, labels and limits\n'
@@ -650,7 +656,10 @@ monitoring_fixture() {
         printf 'metrics podman %s\n' "$*" >>"$events"
         case $1 in
         info | pull | volume) : ;;
-        exec) printf 'fixture-public-ca\n' ;;
+        cp)
+            printf '{"upstream":"http://127.0.0.1:13305"}\n' >"$work/native-url.json"
+            tar -C "$work" -cpf - native-url.json
+            ;;
         inspect) printf '%s\n' "$mock_metrics_process" ;;
         run) "$mock_metrics_dry_run" ;;
         container) [[ -e $fixture_root/mock-containers/lemongate-metrics ]] ;;

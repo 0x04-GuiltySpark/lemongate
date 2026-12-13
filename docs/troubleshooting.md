@@ -125,3 +125,5 @@ Local sessions last twelve hours from sign-in, including unattended time, and in
 ## Repeated model-list 401s in Lemonade logs
 
 Before each allowed API request, LemonGate deliberately probes `/v1/models` without credentials and requires a 401 response. This detects native authentication being disabled. The probe uses `User-Agent: LemonGate upstream-auth-check`; its expected 401 is separate from the actual client request, which retains the supplied bearer key. Check the client’s response status before treating these probe entries as an authentication failure.
+
+The bundled local collector scrapes authenticated native loopback metrics directly, avoiding these probes every ten seconds. Rerun the quick installer and keep the existing forwarding settings to regenerate its configuration. Actual remote API calls can still produce probe 401s. Do not disable native authentication or silence all server errors to hide them.
