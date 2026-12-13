@@ -15,3 +15,5 @@ LemonGate protects remote access, not a compromised server or an attacker who al
 The release pins AuthCrunch 1.7.0 and includes its dependency notices. A clean malware scan is not a security guarantee; some upstream advisories are addressed through the restricted feature set and request boundaries rather than dependency updates. Changes to identity providers, exposed portal applications, tracing or upstream trust need a fresh assessment.
 
 Local login, native-key separation, CA trust/export and transport behaviour have automated tests. Real GitLab/OIDC configuration, hardware inference and model/backend installation still need qualification on the first Lemonade deployment.
+
+API clients can read model discovery and inference statistics with their native regular key through `/v1/` or `/api/v1/`. LemonGate forwards that key unchanged; it never upgrades a machine request to its server-held administrator credential. Model management and server configuration still require a browser session.

@@ -1,5 +1,7 @@
 # Trust your LemonGate CA
 
+For server commands, first define `lg` from [service account setup](service-account.md#3-enable-startup-and-define-lg). It runs Podman and user services as `lemongate` using sudo. Existing personal-account installations must [migrate first](upgrades.md#move-an-existing-installation-to-the-service-account).
+
 The CA certificate tells your laptop which server to trust. It is public and does **not** grant access to Lemonade. Your API key or browser login is still required.
 
 ## First laptop
@@ -7,7 +9,7 @@ The CA certificate tells your laptop which server to trust. It is public and doe
 On the server, export the **public** root:
 
 ```bash
-podman exec lemongate /usr/local/bin/lemongate export-ca > lemongate-root.crt
+lg podman exec lemongate /usr/local/bin/lemongate export-ca > lemongate-root.crt
 ```
 
 Copy it to your laptop using an already trusted SSH connection:

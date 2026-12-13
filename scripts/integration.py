@@ -302,6 +302,27 @@ def main():
                     == 200
                 )
                 assert seen[-1][1] == "Bearer " + regular and seen[-1][2] is None
+                for path in ("/api/v1/models", "/v1/stats", "/api/v1/stats", "/metrics"):
+                    status, _, _ = request(
+                        path, headers={"Authorization": "Bearer " + regular}
+                    )
+                    assert status == 200, (path, status)
+                    expected_path = (
+                        path.removeprefix("/api")
+                        if path.startswith("/api/v1/")
+                        else path
+                    )
+                    assert seen[-1][0] == expected_path
+                    assert seen[-1][1] == "Bearer " + regular and seen[-1][2] is None
+                    assert (
+                        request(path, headers={"Authorization": "Bearer wrong"})[0]
+                        == 401
+                    )
+                for path in ("/api/v1/models/test/options", "/api/v1/set_params"):
+                    assert (
+                        request(path, headers={"Authorization": "Bearer " + regular})[0]
+                        == 403
+                    )
                 assert (
                     request("/v1/models", headers={"Authorization": "Bearer wrong"})[0]
                     == 401

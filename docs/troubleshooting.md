@@ -1,21 +1,23 @@
 # Troubleshooting
 
+For server commands, first define `lg` from [service account setup](service-account.md#3-enable-startup-and-define-lg). It runs Podman and user services as `lemongate` using sudo and changes to that account’s home, avoiding permission errors from your private working directory. Existing personal-account installations must [migrate first](upgrades.md#move-an-existing-installation-to-the-service-account).
+
 ## Start with container logs
 
-Run as the same user who created the rootless container:
+Use the service-account helper:
 
 ```bash
-podman ps -a
-podman logs --tail 100 lemongate
+lg podman ps -a
+lg podman logs --tail 100 lemongate
 ```
 
 | Symptom | Check |
 | --- | --- |
-| Docker socket permission error | Use `podman logs`; Docker is a separate engine. |
+| Docker socket permission error | Use `lg podman logs`; Docker is a separate engine. |
 | Container exits | Read its logs before deleting state or running init again. |
 | Login fails | Use your chosen LemonGate browser password; the local account is selected automatically. |
 | Login works, Lemonade administration fails | Enter the exact native `LEMONADE_ADMIN_API_KEY` through interactive setup; allow the exact HTTPS URL in native `allowed_origins`. |
-| Backend containers missing from your `podman ps` | Native Lemonade runs them as its service account. |
+| Backend containers missing from your `lg podman ps` | Native Lemonade runs them as its service account. |
 
 See [interactive setup](install.md#2-run-interactive-setup). Read logs locally and redact secrets before sharing.
 
@@ -24,7 +26,7 @@ See [interactive setup](install.md#2-run-interactive-setup). Read logs locally a
 Wait for logs to show `serving initial configuration` and successful certificate creation. If startup or CA export is still in progress, wait a few seconds and retry. On the **server**, test an exact hostname/IP URL printed by init:
 
 ```bash
-podman exec lemongate /usr/local/bin/lemongate export-ca > lemongate-root.crt &&
+lg podman exec lemongate /usr/local/bin/lemongate export-ca > lemongate-root.crt &&
 read -r -p 'HTTPS address printed by init: ' LEMONGATE_URL &&
 curl -sS --fail-with-body --proto '=https' --cacert ./lemongate-root.crt \
   --connect-timeout 5 --max-time 10 "${LEMONGATE_URL%/}/ping/"
@@ -110,7 +112,7 @@ Starting processes is only the first check: verify browser administration, a val
 
 ## Lemonade rejects the browser origin
 
-Allow **all** saved HTTPS addresses in native Lemonade’s `allowed_origins`, as one comma-separated JSON string. A JSON array is incorrect; older versions of this guide showed one. Run `podman exec lemongate /usr/local/bin/lemongate origins` to read the exact list, then follow [native configuration](linux-server.md#3-keep-the-listener-local-and-allow-the-proxy-origin) and restart `lemond`. Remove any deprecated `LEMONADE_ALLOWED_ORIGINS` service environment override that shadows the file. Keep both API keys and the loopback listener.
+Allow **all** saved HTTPS addresses in native Lemonade’s `allowed_origins`, as one comma-separated JSON string. A JSON array is incorrect; older versions of this guide showed one. Run `lg podman exec lemongate /usr/local/bin/lemongate origins` to read the exact list, then follow [native configuration](linux-server.md#3-keep-the-listener-local-and-allow-the-proxy-origin) and restart `lemond`. Remove any deprecated `LEMONADE_ALLOWED_ORIGINS` service environment override that shadows the file. Keep both API keys and the loopback listener.
 
 ## “Portal application not enabled” or a broken login QR image
 
@@ -119,3 +121,7 @@ Older releases displayed stock AuthCrunch links for account registration, recove
 ## Browser signs out after a few minutes
 
 v0.3.4 and earlier issued five-minute access tokens. Upgrade to v0.3.5 or later, then log out and back in once. New local sessions last twelve hours from sign-in, including unattended time, and independent browsers can stay signed in together. Logging out in one browser leaves the other signed in.
+
+## Repeated model-list 401s in Lemonade logs
+
+Before each allowed API request, LemonGate deliberately probes `/v1/models` without credentials and requires a 401 response. This detects native authentication being disabled. The probe uses `User-Agent: LemonGate upstream-auth-check`; its expected 401 is separate from the actual client request, which retains the supplied bearer key. Check the client’s response status before treating these probe entries as an authentication failure.

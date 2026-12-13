@@ -159,6 +159,12 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if mode == "api" {
+		// Lemonade exposes the same inference API under both public prefixes.
+		// Validate the original URL above before changing its routing path.
+		if strings.HasPrefix(r.URL.Path, "/api/v1/") {
+			r = r.Clone(r.Context())
+			r.URL.Path = strings.TrimPrefix(r.URL.Path, "/api")
+		}
 		h.machine(w, r)
 		return
 	}
@@ -264,6 +270,7 @@ func (h *Handler) machine(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
 	defer cancel()
 	probe, _ := http.NewRequestWithContext(ctx, "GET", probeURL.String(), nil)
+	probe.Header.Set("User-Agent", "LemonGate upstream-auth-check")
 	resp, err := h.client.Do(probe)
 	if err != nil {
 		fail(w, 503, "cannot verify upstream authentication")
@@ -284,8 +291,11 @@ func allowed(method, p string, ws bool) bool {
 	if ws {
 		return method == "GET" && p == "/v1/realtime"
 	}
+	if p == "/metrics" {
+		return method == "GET" || method == "HEAD"
+	}
 	if method == "GET" {
-		if p == "/v1/models" || p == "/api/tags" || p == "/api/ps" || p == "/api/version" {
+		if p == "/v1/models" || p == "/v1/stats" || p == "/api/tags" || p == "/api/ps" || p == "/api/version" {
 			return true
 		}
 		if strings.HasPrefix(p, "/v1/models/") {

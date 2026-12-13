@@ -1,26 +1,48 @@
 # Usage and recovery
 
+For server Podman and binary commands, complete [service account setup](service-account.md) and define `lg` first. Host setup requires sudo; gateway processes run as `lemongate`.
+
 ## Linux binary bundle
 
 Download the matching archive and `SHA256SUMS` from the same [release](https://github.com/0x04-GuiltySpark/lemongate/releases). Verify before extracting:
 
 ```bash
 sha256sum --ignore-missing --check SHA256SUMS
-tar -xzf lemongate_0.5.0_linux_amd64.tar.gz
-cd lemongate_0.5.0_linux_amd64
+tar -xzf lemongate_0.6.0_linux_amd64.tar.gz
+cd lemongate_0.6.0_linux_amd64
 ```
 
-Keep the three executables together. Run interactive setup in your terminal, then start as the same unprivileged account:
+Keep the three executables together. Install the verified bundle under `/opt/lemongate/current`, then initialise private state as the service account:
 
 ```bash
+sudo install -d -m 755 /opt/lemongate
+sudo cp -a "$PWD" /opt/lemongate/bundle-0.6.0
+sudo ln -sfn /opt/lemongate/bundle-0.6.0 /opt/lemongate/current
+sudo chown -R root:root /opt/lemongate/bundle-0.6.0
+sudo chmod -R a+rX /opt/lemongate/bundle-0.6.0
+lg mkdir -p /var/lib/lemongate/.local/share/lemongate
 HTTPS_PORT=8443
-bin/lemongate init --state ./state --port "$HTTPS_PORT"
-bin/lemongate run --state ./state \
-  --authcrunch "$PWD/bin/authcrunch" \
-  --adapter "$PWD/bin/lemongate-adapter"
+lg /opt/lemongate/current/bin/lemongate init \
+  --state /var/lib/lemongate/.local/share/lemongate/state --port "$HTTPS_PORT"
+lg sh -c 'mkdir -p "$HOME/.config/systemd/user"; cat > "$HOME/.config/systemd/user/lemongate.service"' <<'UNIT'
+# Managed by LemonGate install.sh
+[Unit]
+Description=LemonGate secure Lemonade portal
+[Service]
+ExecStart=/opt/lemongate/current/bin/lemongate run --state /var/lib/lemongate/.local/share/lemongate/state
+Restart=always
+RestartSec=5
+TimeoutStopSec=30
+[Install]
+WantedBy=default.target
+UNIT
+sudo install -d -m 700 /etc/lemongate
+printf 'binary\n' | sudo tee /etc/lemongate/install-method >/dev/null
+lg systemctl --user daemon-reload
+lg systemctl --user enable --now lemongate
 ```
 
-The [guided installer](../README.md#quick-start-or-upgrade) creates a persistent user systemd service when using the binary method. For this manual bundle installation, use your preferred service supervisor. Never expose a second Lemonade listener just to make the proxy work.
+Lingering from service-account setup provides boot startup. The guided installer recognises this layout for future binary upgrades. Never expose a second Lemonade listener just to make the proxy work.
 
 ## Compose
 
@@ -40,7 +62,7 @@ Host networking means `ports:` mappings do not apply. Permit the selected HTTPS 
 
 ## Rootful Docker
 
-Run with your host UID and a dedicated state directory for private state without running as container root:
+This optional Docker example uses a separate deployment method and is not managed by the rootless installer. Run with your host UID and a dedicated state directory for private state without running as container root:
 
 ```bash
 SERVER_NAME=$(hostname -s)
@@ -49,32 +71,32 @@ mkdir -p state
 chmod 700 state
 docker run --rm -it --network host --hostname "$SERVER_NAME" --user "$(id -u):$(id -g)" \
   -v "$PWD/state:/state" \
-  ghcr.io/0x04-guiltyspark/lemongate:v0.5.0 init --port "$HTTPS_PORT"
+  ghcr.io/0x04-guiltyspark/lemongate:v0.6.0 init --port "$HTTPS_PORT"
 docker run -d --name lemongate --restart unless-stopped --network host \
   --user "$(id -u):$(id -g)" \
   -v "$PWD/state:/state" \
-  ghcr.io/0x04-guiltyspark/lemongate:v0.5.0 run
+  ghcr.io/0x04-guiltyspark/lemongate:v0.6.0 run
 ```
 
 Add the appropriate SELinux label on Fedora. Keep state and secrets private; do not make them world-readable to solve ownership errors.
 
 ## Change hostname, IP or port
 
-Upgrade the running installation to v0.5.0 or later first, then [back up state](upgrades.md#1-back-up). Initialisation discovers addresses once and saves them; ordinary restarts do not silently add new interfaces or DHCP addresses. To refresh discovery or change the port while retaining users and CA:
+Upgrade the running installation to v0.6.0 or later first, then [back up state](upgrades.md#1-back-up). Initialisation discovers addresses once and saves them; ordinary restarts do not silently add new interfaces or DHCP addresses. To refresh discovery or change the port while retaining users and CA:
 
 ```bash
 SERVER_NAME=$(hostname -s)
 HTTPS_PORT=9443
-IMAGE=ghcr.io/0x04-guiltyspark/lemongate:v0.5.0
-podman stop lemongate &&
-  podman run --rm --network host --hostname "$SERVER_NAME" \
+IMAGE=ghcr.io/0x04-guiltyspark/lemongate:v0.6.0
+lg systemctl --user stop lemongate &&
+  lg podman run --rm --network host --hostname "$SERVER_NAME" \
     -v lemongate-state:/state \
     "$IMAGE" configure --auto --port "$HTTPS_PORT"
 ```
 
 `--auto` replaces all saved aliases with the discovered short hostname and optional IP. To retain `.local`, `.home.arpa` or other custom names, use [explicit name reconfiguration](networking.md#add-names-to-an-existing-installation) instead.
 
-`configure` refuses to write while LemonGate owns the runtime lock. Update native Lemonade’s `allowed_origins` and restart its service to match the new addresses, adjust the firewall and harness URLs, then run `podman start lemongate`. The existing container must already use the upgraded image. Validation and lock failures leave the previous configuration intact; inspect any reported I/O failure before restarting. Use interactive `init` instead when changing credentials; it preserves existing identity state.
+`configure` refuses to write while LemonGate owns the runtime lock. Update native Lemonade’s `allowed_origins` and restart its service to match the new addresses, adjust the firewall and harness URLs, then run `lg systemctl --user start lemongate`. The existing container must already use the upgraded image. Validation and lock failures leave the previous configuration intact; inspect any reported I/O failure before restarting. Use interactive `init` instead when changing credentials; it preserves existing identity state.
 
 For explicit addresses, use `--origin` and repeatable `--alias` instead of `--auto`. The port in each URL controls its listener; aliases may share a port or use different ports. This example derives a custom DNS name from the server hostname and uses a deliberate LAN IP override:
 
@@ -82,7 +104,7 @@ For explicit addresses, use `--origin` and repeatable `--alias` instead of `--au
 SERVER_NAME=$(hostname -s)
 HTTPS_PORT=9443
 read -r -p 'Server LAN IPv4 address: ' SERVER_IP
-podman run --rm --network host -v lemongate-state:/state \
+lg podman run --rm --network host -v lemongate-state:/state \
   "$IMAGE" configure \
   --origin "https://lemonade.${SERVER_NAME}.home.arpa:${HTTPS_PORT}" \
   --alias "https://${SERVER_IP}:${HTTPS_PORT}"
@@ -142,7 +164,7 @@ Releases also include a checksummed Linux amd64 container archive. This works if
 ```bash
 # Download the release image archive and SHA256SUMS first.
 sha256sum --ignore-missing --check SHA256SUMS
-podman load -i lemongate_0.5.0_linux_amd64_image.tar.gz
+lg podman load < lemongate_0.6.0_linux_amd64_image.tar.gz
 ```
 
 Then follow the [normal installation commands](install.md). The archive contains the same versioned image, not a separate installation method.

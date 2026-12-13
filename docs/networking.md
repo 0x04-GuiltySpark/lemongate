@@ -1,5 +1,7 @@
 # LAN names and Avahi
 
+For server commands, first define `lg` from [service account setup](service-account.md#3-enable-startup-and-define-lg). It runs Podman and user services as `lemongate` using sudo. Existing personal-account installations must [migrate first](upgrades.md#move-an-existing-installation-to-the-service-account).
+
 LemonGate can serve several names and an IP, each with a certificate. Name resolution is configured separately:
 
 | Address | How clients find it |
@@ -75,7 +77,7 @@ The [fresh-install example](install.md#2-run-interactive-setup) includes the `.l
 ```bash
 SERVER_NAME=$(hostname -s)
 HTTPS_PORT=8443
-IMAGE=ghcr.io/0x04-guiltyspark/lemongate:v0.5.0
+IMAGE=ghcr.io/0x04-guiltyspark/lemongate:v0.6.0
 DEFAULT_IFACE=$(ip -4 route show default | awk '{print $5; exit}')
 SERVER_IP=
 if [ -n "$DEFAULT_IFACE" ]; then
@@ -87,9 +89,9 @@ ORIGIN_ARGS=(--origin "https://${SERVER_NAME}:${HTTPS_PORT}"
 if [ -n "$SERVER_IP" ]; then
   ORIGIN_ARGS+=(--alias "https://${SERVER_IP}:${HTTPS_PORT}")
 fi
-podman stop lemongate &&
-  podman run --rm --network host -v lemongate-state:/state \
+lg systemctl --user stop lemongate &&
+  lg podman run --rm --network host -v lemongate-state:/state \
     "$IMAGE" configure "${ORIGIN_ARGS[@]}"
 ```
 
-Copy the printed URLs to native Lemonade’s `allowed_origins`, restart its service, then run `podman start lemongate`. Add a LAN DNS/hosts record for `.home.arpa` only if you want that URL; it will not resolve through Avahi alone. The public CA remains the same, and LemonGate issues certificates for the added names. Plain `configure --auto` replaces this list with the discovered short hostname/IP, so retain these explicit aliases when refreshing it.
+Copy the printed URLs to native Lemonade’s `allowed_origins`, restart its service, then run `lg systemctl --user start lemongate`. Add a LAN DNS/hosts record for `.home.arpa` only if you want that URL; it will not resolve through Avahi alone. The public CA remains the same, and LemonGate issues certificates for the added names. Plain `configure --auto` replaces this list with the discovered short hostname/IP, so retain these explicit aliases when refreshing it.

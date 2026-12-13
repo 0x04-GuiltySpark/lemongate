@@ -11,16 +11,16 @@ Manage Lemonade through a browser login and connect harnesses using Lemonade’s
 
 ## Quick start or upgrade
 
-Install [native Lemonade](https://lemonade-server.ai/docs/guide/install/linux/) using your distro package, **not Snap**. Then run as your normal Linux user:
+Install [native Lemonade](https://lemonade-server.ai/docs/guide/install/linux/) using your distro package, **not Snap**. Then run with sudo access:
 
 ```bash
 curl -fsSL --proto '=https' --tlsv1.2 \
-  https://raw.githubusercontent.com/0x04-GuiltySpark/lemongate/main/install.sh | bash
+  https://raw.githubusercontent.com/0x04-GuiltySpark/lemongate/main/install.sh | sudo bash
 ```
 
-The [installer](install.sh) prompts before requesting sudo, prefers rootless Podman and falls back to a verified binary bundle with a user systemd service. It configures native Lemonade and startup after reboot. **Rerun the same command to upgrade or reinstall the latest release**, keeping the detected method, credentials and CA.
+The [installer](install.sh) requires sudo/root, creates a dedicated `lemongate` account, prefers rootless Podman and falls back to a verified binary bundle with a user systemd service. It configures native Lemonade and startup after reboot. **Rerun the same command to upgrade or reinstall the latest release**, keeping the detected method, credentials and CA. Existing personal-account installs use the [migration checks](docs/upgrades.md#move-an-existing-installation-to-the-service-account).
 
-Requires a Linux systemd login and sudo access. Existing `lemongate` Podman containers and installer-managed binary services are detected; custom service units use the manual guides below. Allow the HTTPS port through your LAN firewall and [trust the CA](docs/trust.md) on your laptop.
+Requires native Linux with systemd and sudo/root access. Gateway services run as `lemongate`, independently of your login. Existing `lemongate` Podman containers and installer-managed binary services are detected; custom service units use the manual guides below. Allow the HTTPS port through your LAN firewall and [trust the CA](docs/trust.md) on your laptop.
 
 ## Screenshots
 
@@ -36,7 +36,7 @@ Requires a Linux systemd login and sudo access. Existing `lemongate` Podman cont
 
 Follow [the installation guide](docs/install.md), in order:
 
-1. Choose two API keys and a separate browser password.
+1. [Create the service account](docs/service-account.md), then choose two API keys and a separate browser password.
 2. Initialise and start LemonGate.
 3. Install native Lemonade with those keys and the generated origin settings.
 4. Trust the CA and connect your browser or harness.
@@ -51,6 +51,7 @@ Follow [upgrade and recovery](docs/upgrades.md) for backup, container replacemen
 
 | Task | Guide |
 | --- | --- |
+| Create the dedicated account and run service commands | [Service account](docs/service-account.md) |
 | Install/configure native Lemonade, including systemd keys | [Linux server setup](docs/linux-server.md) |
 | Start LemonGate with copyable commands | [Podman installation](docs/install.md) |
 | Use `.local`, `.home.arpa`, IP addresses and LAN firewall rules | [LAN names and Avahi](docs/networking.md) |
@@ -58,6 +59,7 @@ Follow [upgrade and recovery](docs/upgrades.md) for backup, container replacemen
 | Initialise from mounted files without a terminal | [Automation](docs/automation.md) |
 | Change addresses/ports, use Docker/binaries or enable OIDC | [Advanced configuration](docs/usage.md) |
 | Diagnose startup, login or connection problems | [Troubleshooting](docs/troubleshooting.md) |
+| Scrape native Prometheus metrics with vmagent | [Monitoring](docs/monitoring.md) |
 | Understand API permissions and session limits | [Security model](docs/security.md) |
 
 [See the login and logout menu](docs/screenshots/README.md) from a native Lemonade deployment. Real Lemonade/GPU and harness qualification is still in progress; see the release notes for tested scope.
@@ -68,7 +70,7 @@ Follow [upgrade and recovery](docs/upgrades.md) for backup, container replacemen
 go test -race ./...
 go vet ./...
 node scripts/test-console.mjs
-scripts/release-build.sh v0.5.0
+scripts/release-build.sh v0.6.0
 ```
 
 LemonGate’s Go components use the standard library. Releases include pinned AuthCrunch and third-party licences; no model weights are bundled. LemonGate is MIT licensed.

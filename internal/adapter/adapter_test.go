@@ -150,7 +150,7 @@ func TestBrowserAdminAndOrigin(t *testing.T) {
 }
 func TestAmbiguousPathsAndQueryCredentials(t *testing.T) {
 	h, _ := setup(t, protected)
-	for _, p := range []string{"/v1/../internal/set", "//v1/models", "/v1/models/", "/v1/%6dodels", "/v1/models%2F..%2Finternal", "/v1/%252e%252e/internal", "/v1/models?api_key=secret", "/v1/models?access_token=secret"} {
+	for _, p := range []string{"/api/v1/../internal/set", "/api/v1/%6dodels", "/api/v1//models", "/api/v1/models?api_key=secret", "/v1/../internal/set", "//v1/models", "/v1/models/", "/v1/%6dodels", "/v1/models%2F..%2Finternal", "/v1/%252e%252e/internal", "/v1/models?api_key=secret", "/v1/models?access_token=secret"} {
 		w := request(h, "GET", p, "api", "Bearer "+native, "")
 		if w.Code != 400 {
 			t.Errorf("%s: %d", p, w.Code)
@@ -205,49 +205,55 @@ func TestHeaderAmbiguityAndRedirects(t *testing.T) {
 	}
 }
 func TestStreamingFlushAndCancellation(t *testing.T) {
-	started := make(chan struct{})
-	cancelled := make(chan struct{})
-	h, _ := setup(t, func(w http.ResponseWriter, r *http.Request) {
-		if r.Header.Get("Authorization") == "" {
-			w.WriteHeader(401)
-			return
-		}
-		w.Header().Set("Content-Type", "text/event-stream")
-		io.WriteString(w, "data: first\n\n")
-		w.(http.Flusher).Flush()
-		close(started)
-		<-r.Context().Done()
-		close(cancelled)
-	})
-	s := httptest.NewServer(h)
-	defer s.Close()
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	r, _ := http.NewRequestWithContext(ctx, "POST", s.URL+"/v1/chat/completions", strings.NewReader(`{}`))
-	r.Host = "lemongate.test:8443"
-	r.Header.Set("X-Lemongate-Mode", "api")
-	r.Header.Set("Authorization", "Bearer "+native)
-	res, e := http.DefaultClient.Do(r)
-	if e != nil {
-		t.Fatal(e)
-	}
-	defer res.Body.Close()
-	buf := make([]byte, 13)
-	if _, e := io.ReadFull(res.Body, buf); e != nil {
-		t.Fatal(e)
-	}
-	select {
-	case <-started:
-	case <-time.After(time.Second):
-		t.Fatal("stream buffered")
-	}
-	cancel()
-	select {
-	case <-cancelled:
-	case <-time.After(time.Second):
-		t.Fatal("upstream not cancelled")
+	for _, prefix := range []string{"/v1/", "/api/v1/"} {
+		t.Run(prefix, func(t *testing.T) {
+			started := make(chan struct{})
+			cancelled := make(chan struct{})
+			h, _ := setup(t, func(w http.ResponseWriter, r *http.Request) {
+				if r.Header.Get("Authorization") == "" {
+					w.WriteHeader(401)
+					return
+				}
+				w.Header().Set("Content-Type", "text/event-stream")
+				io.WriteString(w, "data: first\n\n")
+				w.(http.Flusher).Flush()
+				close(started)
+				<-r.Context().Done()
+				close(cancelled)
+			})
+			s := httptest.NewServer(h)
+			defer s.Close()
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			r, _ := http.NewRequestWithContext(ctx, "POST", s.URL+prefix+"chat/completions", strings.NewReader(`{}`))
+			r.Host = "lemongate.test:8443"
+			r.Header.Set("X-Lemongate-Mode", "api")
+			r.Header.Set("Authorization", "Bearer "+native)
+			res, e := http.DefaultClient.Do(r)
+			if e != nil {
+				t.Fatal(e)
+			}
+			defer res.Body.Close()
+			buf := make([]byte, 13)
+			if _, e := io.ReadFull(res.Body, buf); e != nil {
+				t.Fatal(e)
+			}
+			select {
+			case <-started:
+			case <-time.After(time.Second):
+				t.Fatal("stream buffered")
+			}
+			cancel()
+			select {
+			case <-cancelled:
+			case <-time.After(time.Second):
+				t.Fatal("upstream not cancelled")
+			}
+
+		})
 	}
 }
+
 func TestNativeRotationAndAdminRotation(t *testing.T) {
 	current := native
 	h, d := setup(t, func(w http.ResponseWriter, r *http.Request) {
@@ -478,6 +484,95 @@ func TestAliasConfigurationRejectsDuplicatesAndInjection(t *testing.T) {
 		if err == nil {
 			got.Close()
 			t.Errorf("accepted aliases %q", aliases)
+		}
+	}
+}
+
+func TestAPIPrefixDiscoveryStatsAndCredentials(t *testing.T) {
+	h, _ := setup(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") == "" {
+			if r.URL.Path != "/v1/models" || r.UserAgent() != "LemonGate upstream-auth-check" {
+				t.Errorf("unexpected auth probe %s", r.URL.Path)
+			}
+			w.WriteHeader(401)
+			return
+		}
+		if r.Header.Get("Authorization") != "Bearer "+native {
+			w.WriteHeader(401)
+			return
+		}
+		if r.URL.Path != "/v1/models" && r.URL.Path != "/v1/stats" && r.URL.Path != "/v1/chat/completions" {
+			t.Errorf("unexpected upstream path %s", r.URL.Path)
+		}
+		if r.URL.Query().Get("sample") != "1" {
+			t.Error("query lost")
+		}
+		w.Header().Set("Content-Type", "text/event-stream")
+		io.WriteString(w, "data: accepted\n\n")
+	})
+	for _, prefix := range []string{"/v1/", "/api/v1/"} {
+		for _, endpoint := range []string{"models", "stats", "chat/completions"} {
+			method := "GET"
+			if endpoint == "chat/completions" {
+				method = "POST"
+			}
+			for _, tc := range []struct {
+				key  string
+				code int
+			}{{"", 401}, {"Bearer wrong", 401}, {"Bearer " + native, 200}} {
+				w := request(h, method, prefix+endpoint+"?sample=1", "api", tc.key, "")
+				if w.Code != tc.code {
+					t.Errorf("%s %s key valid=%t: got %d want %d", method, prefix+endpoint, tc.key == "Bearer "+native, w.Code, tc.code)
+				}
+				if tc.code == 200 && w.Body.String() != "data: accepted\n\n" {
+					t.Error("response altered")
+				}
+			}
+		}
+		for _, path := range []string{"models/test/options", "load", "unload", "delete", "set_params"} {
+			for _, method := range []string{"GET", "POST", "DELETE"} {
+				if w := request(h, method, prefix+path, "api", "Bearer "+native, ""); w.Code != 403 {
+					t.Errorf("management allowed: %s %s %d", method, prefix+path, w.Code)
+				}
+			}
+		}
+		if w := request(h, "POST", prefix+"stats", "api", "Bearer "+native, ""); w.Code != 403 {
+			t.Error("stats write allowed")
+		}
+	}
+}
+
+func TestMetricsReadOnlyNativeCredentials(t *testing.T) {
+	h, _ := setup(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer "+native {
+			w.WriteHeader(401)
+			return
+		}
+		if r.URL.Path != "/metrics" {
+			t.Errorf("unexpected path %s", r.URL.Path)
+		}
+		w.Header().Set("Content-Type", "text/plain; version=0.0.4")
+		if r.Method != "HEAD" {
+			io.WriteString(w, "# TYPE lemonade_server_up gauge\nlemonade_server_up 1\n")
+		}
+	})
+	for _, method := range []string{"GET", "HEAD"} {
+		for _, tc := range []struct {
+			key  string
+			code int
+		}{{"", 401}, {"Bearer wrong", 401}, {"Bearer " + native, 200}} {
+			w := request(h, method, "/metrics", "api", tc.key, "")
+			if w.Code != tc.code {
+				t.Errorf("%s valid=%t: %d want%d", method, tc.key == "Bearer "+native, w.Code, tc.code)
+			}
+			if tc.code == 200 && method == "GET" && !strings.Contains(w.Body.String(), "lemonade_server_up 1") {
+				t.Fatal("metrics response lost")
+			}
+		}
+	}
+	for _, method := range []string{"POST", "PUT", "DELETE"} {
+		if w := request(h, method, "/metrics", "api", "Bearer "+native, ""); w.Code != 403 {
+			t.Error("metrics mutation permitted")
 		}
 	}
 }

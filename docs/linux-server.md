@@ -1,5 +1,7 @@
 # Set up Lemonade on a Linux server
 
+For server commands, first define `lg` from [service account setup](service-account.md#3-enable-startup-and-define-lg). It runs Podman and user services as `lemongate` using sudo. Existing personal-account installations must [migrate first](upgrades.md#move-an-existing-installation-to-the-service-account).
+
 First [initialise and start LemonGate](install.md#1-choose-credentials), choosing your two API keys and browser password. Then follow this guide to install native Lemonade with those same keys. Run the system-service commands below on your Lemonade server with administrative access. Run LemonGate’s rootless Podman commands as your normal user.
 
 ## Choose the native package
@@ -95,10 +97,10 @@ Setting only the admin key leaves Lemonade’s regular API unauthenticated. Omit
 
 Configure **native Lemonade**, using the exact hostname/IP addresses saved by LemonGate. Keep the two API keys in `/etc/lemond.keys.env`; put the origin list in Lemonade’s `config.json`.
 
-With LemonGate running from the previous setup steps, run this as your normal Podman user to **print all three JSON settings to merge**:
+With LemonGate running from the previous setup steps, run this through the `lemongate` account helper to **print all three JSON settings to merge**:
 
 ```bash
-LEMONADE_ORIGINS=$(podman exec lemongate /usr/local/bin/lemongate origins) &&
+LEMONADE_ORIGINS=$(lg podman exec lemongate /usr/local/bin/lemongate origins) &&
 printf '{\n  "host": "127.0.0.1",\n  "port": 13305,\n  "allowed_origins": "%s"\n}\n' "$LEMONADE_ORIGINS"
 ```
 
