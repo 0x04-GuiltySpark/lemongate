@@ -650,18 +650,44 @@ monitoring_fixture() {
     backup=$(mktemp -d "$backup_root/metrics.XXXXXXXX")
     mkdir -p "$(dirname "$unit_file")"
     mock_metrics_dry_run=true mock_metrics_health=true mock_metrics_rename=true mock_metrics_process=true
-    mock_metrics_port_free=true
+    mock_metrics_port_free=true mock_metrics_volume_failure=false mock_metrics_pull_failure=false
     monitoring_port_available() { "$mock_metrics_port_free"; }
     gateway_podman() {
         printf 'metrics podman %s\n' "$*" >>"$events"
         case $1 in
-        info | pull | volume) : ;;
+        info) : ;;
+        pull)
+            if "$mock_metrics_pull_failure"; then
+                printf 'fixture registry error\n' >&2
+                return 125
+            fi
+            if [[ $2 != --quiet ]]; then printf 'fixture pull progress\n' >&2; fi
+            printf 'fixture image digest\n'
+            ;;
+        volume)
+            [[ $2 == create ]] || return 92
+            if "$mock_metrics_volume_failure"; then
+                printf 'fixture volume storage error\n' >&2
+                return 125
+            fi
+            if [[ -f $fixture_root/metrics-queue ]]; then
+                [[ $3 == --ignore ]] || {
+                    printf 'volume already exists\n' >&2
+                    return 125
+                }
+            else
+                printf 'retained queue data\n' >"$fixture_root/metrics-queue"
+            fi
+            ;;
         cp)
             printf '{"upstream":"http://127.0.0.1:13305"}\n' >"$work/native-url.json"
             tar -C "$work" -cpf - native-url.json
             ;;
         inspect) printf '%s\n' "$mock_metrics_process" ;;
-        run) "$mock_metrics_dry_run" ;;
+        run)
+            printf 'fixture validator detail\n' >&2
+            "$mock_metrics_dry_run"
+            ;;
         container) [[ -e $fixture_root/mock-containers/lemongate-metrics ]] ;;
         create) touch "$fixture_root/mock-containers/$3" ;;
         rename)
@@ -685,20 +711,24 @@ monitoring_fixture() {
 
 case_monitoring_reinstall() (
     monitoring_fixture
-    setup_monitoring
+    setup_monitoring >"$work/setup-output" 2>&1
+    if grep -q 'fixture validator detail\|fixture image digest\|fixture pull progress' "$work/setup-output"; then exit 1; fi
     [[ -e $fixture_root/mock-containers/lemongate-metrics && -e $fixture_root/metrics-running ]]
     cmp "$monitoring_dir/remote-password" <(printf '%s' "$metrics_password")
     grep -q -- '--network none' "$events"
     grep -q -- '--read-only --cap-drop ALL' "$events"
     [[ $(stat -c %a "$monitoring_dir/api-key") == 600 ]]
     if grep -q 'fixture-secret\|regular-metrics-key-fixture' "$events"; then exit 1; fi
+    cp "$fixture_root/metrics-queue" "$fixture_root/queue-before"
     # New installer invocation, same queue and saved credentials.
     work=$(mktemp -d "$fixture_root/next.XXXXXXXX")
     monitoring_action=keep
     metrics_key=ignored metrics_password=ignored
-    setup_monitoring
+    setup_monitoring >"$work/reinstall-output" 2>&1
+    if grep -q 'fixture validator detail\|fixture image digest\|fixture pull progress' "$work/reinstall-output"; then exit 1; fi
     [[ $(cat "$monitoring_dir/remote-password") == fixture-secret && $(cat "$monitoring_dir/api-key") == regular-metrics-key-fixture ]]
     [[ -e $fixture_root/mock-containers/lemongate-metrics && -e $fixture_root/metrics-running ]]
+    cmp "$fixture_root/metrics-queue" "$fixture_root/queue-before"
     if grep -q 'volume rm\|--force' "$events"; then exit 1; fi
     printf 'PASS metrics setup and reinstall retain credentials and persistent queue\n'
 )
@@ -732,7 +762,27 @@ case_monitoring_recovery() (
     [[ $code != 0 && -e $fixture_root/metrics-running ]]
     cmp "$monitoring_dir/settings.json" "$fixture_root/prior-settings"
     if grep -q 'metrics service stop' "$events"; then exit 1; fi
-    mock_metrics_dry_run=true mock_metrics_rename=false
+    grep -q 'fixture validator detail' "$work/failure"
+    mock_metrics_dry_run=true
+    local failure
+    for failure in volume pull; do
+        mock_metrics_volume_failure=false mock_metrics_pull_failure=false
+        if [[ $failure == volume ]]; then mock_metrics_volume_failure=true; else mock_metrics_pull_failure=true; fi
+        : >"$events"
+        set +e
+        (
+            set -e
+            setup_monitoring
+        ) >"$work/$failure-failure" 2>&1
+        code=$?
+        set -e
+        [[ $code != 0 && -e $fixture_root/metrics-running && -e $fixture_root/mock-containers/lemongate-metrics ]]
+        cmp "$monitoring_dir/settings.json" "$fixture_root/prior-settings"
+        cmp "$fixture_root/metrics-queue" <(printf 'retained queue data\n')
+        grep -q "fixture .* error" "$work/$failure-failure"
+        if grep -q 'metrics service stop\|volume rm' "$events"; then exit 1; fi
+    done
+    mock_metrics_volume_failure=false mock_metrics_pull_failure=false mock_metrics_rename=false
     set +e
     (
         set -e

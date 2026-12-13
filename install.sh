@@ -6,11 +6,25 @@ REPOSITORY=0x04-GuiltySpark/lemongate
 IMAGE_NAME=ghcr.io/0x04-guiltyspark/lemongate
 NATIVE_GUIDE=https://lemonade-server.ai/docs/guide/install/linux/
 
+emphasise() {
+    local style=$1
+    shift
+    if [[ -t 1 && ${TERM:-dumb} != dumb && -z ${NO_COLOR+x} ]]; then
+        printf '\033[%sm%s\033[0m' "$style" "$*"
+    else
+        printf '%s' "$*"
+    fi
+}
 fail() {
-    printf 'LemonGate: %s\n' "$*" >&2
+    emphasise '1;31' "LemonGate: $*" >&2
+    printf '\n' >&2
     exit 1
 }
-message() { printf '\n%s\n' "$*"; }
+message() {
+    printf '\n'
+    emphasise '1' "$*"
+    printf '\n'
+}
 
 # ---- Read-only discovery and prompts (before host changes) ----
 # Root coordinates host setup; every gateway command drops to the service account.
@@ -158,8 +172,10 @@ prepare_subids() {
 
 collect_settings() {
     if "$existing"; then
-        message "Detected $method installation. Upgrade/reinstall the latest release; retain credentials, state and CA."
+        message 'LemonGate upgrade'
+        printf 'Existing %s installation. Credentials, state and CA will be kept.\n' "$method"
     else
+        message 'LemonGate setup'
         api_key='' admin_key='' browser_password='' confirmation=''
         server_name=$(hostname -s)
         printf 'Server hostname [%s]: ' "$server_name" >&3
@@ -185,7 +201,7 @@ collect_settings() {
             printf 'Passwords must match and must differ from the API keys.\n' >&3
         done
         unset confirmation
-        message 'Fresh install: prefer Podman; use the binary bundle if unavailable. Enable a user service at boot with lingering. Configure native Lemonade keys, loopback binding and allowed origins.'
+        printf 'Setup will configure native Lemonade and enable LemonGate at boot.\n'
     fi
     collect_monitoring_settings
     printf 'Continue? [y/N]: ' >&3
@@ -256,7 +272,8 @@ stage_release() {
     version=$(jq -er '.tag_name | select(test("^v[0-9]+\\.[0-9]+\\.[0-9]+$"))' "$work/release.json")
     image="$IMAGE_NAME:$version"
     if [[ $method == podman ]]; then
-        gateway_podman pull "$image"
+        printf 'Pulling LemonGate %s...\n' "$version"
+        gateway_podman pull --quiet "$image" >/dev/null
         return
     fi
     local name="lemongate_${version#v}_linux_${arch}.tar.gz" checksum prefix entry
@@ -362,11 +379,11 @@ initialise_state() {
         gateway_podman volume create lemongate-state >/dev/null
         gateway_podman run --rm --network host --hostname "$server_name" \
             -v lemongate-state:/state -v "$setup:/setup:ro,Z" "$image" \
-            "${args[@]}" --admin-key-file /setup/admin-key --password-file /setup/browser-password
+            "${args[@]}" --admin-key-file /setup/admin-key --password-file /setup/browser-password >/dev/null
         gateway_podman create --name lemongate --network host -v lemongate-state:/state "$image" run >/dev/null
     else
         as_account lemongate "$gateway_home" "$release_path/bin/lemongate" "${args[@]}" --state "$base/state" \
-            --admin-key-file "$setup/admin-key" --password-file "$setup/browser-password"
+            --admin-key-file "$setup/admin-key" --password-file "$setup/browser-password" >/dev/null
         # Retain a usable bundle reference if native configuration needs recovery.
         ln -s "$release_path" "$work/current"
         mv -Tf "$work/current" "$bundle_link"
@@ -702,7 +719,8 @@ on_monitoring_exit() {
             gateway_systemctl start lemongate-metrics.service || true
         fi
         gateway_podman rm --ignore "$monitoring_candidate" >/dev/null || true
-        printf 'Metrics setup did not complete. LemonGate remains running; inspect the metrics user service and rerun setup.\n' >&2
+        emphasise '1;33' 'Metrics setup failed. LemonGate remains running.' >&2
+        printf '\nInspect the metrics service, then rerun the installer:\n  sudo -u lemongate env XDG_RUNTIME_DIR=/run/user/%s systemctl --user status lemongate-metrics\n' "$(id -u lemongate)" >&2
     fi
     [[ -z $monitoring_stage ]] || as_account lemongate "$gateway_home" rm -rf -- "$monitoring_stage"
     unset metrics_key metrics_password
@@ -713,7 +731,8 @@ on_monitoring_exit() {
 # shellcheck disable=SC2030
 setup_monitoring() (
     [[ ${monitoring_action:-none} != none ]] || return 0
-    message 'Setting up rootless vmagent metrics forwarding.'
+    message 'Metrics forwarding'
+    printf 'Preparing vmagent and retaining its queue...\n'
     local monitoring_success=false monitoring_switched=false monitoring_was_running=false monitoring_stopped=false
     local monitoring_previous='' monitoring_stage='' monitoring_candidate="lemongate-metrics-new-$$"
     local metrics_unit metrics_key=${metrics_key:-} metrics_password=${metrics_password:-}
@@ -753,7 +772,7 @@ setup_monitoring() (
     else
         monitoring_port_available || fail 'Port 18429 is occupied. Stop the other collector or use the Compose guide; LemonGate is running.'
     fi
-    gateway_podman pull "$monitoring_image"
+    gateway_podman pull --quiet "$monitoring_image" >/dev/null
     monitoring_stage=$(as_account lemongate "$gateway_home" mktemp -d "$base/.monitoring.XXXXXXXX")
     local file
     for file in settings.json prometheus.yml args start.sh api-key remote-password; do
@@ -761,9 +780,12 @@ setup_monitoring() (
         as_account lemongate "$gateway_home" sh -c 'umask 077; cat > "$1"' sh "$monitoring_stage/$file" <"$prepared/$file"
     done
     # Check the generated scrape file before touching a working collector.
-    gateway_podman run --rm --network none -v "$monitoring_stage:/config:ro,Z" "$monitoring_image" \
-        -promscrape.config=/config/prometheus.yml -promscrape.config.dryRun >/dev/null
-    gateway_podman volume create lemongate-metrics-queue >/dev/null
+    if ! gateway_podman run --rm --network none -v "$monitoring_stage:/config:ro,Z" "$monitoring_image" \
+        -promscrape.config=/config/prometheus.yml -promscrape.config.dryRun >"$work/metrics-validation.log" 2>&1; then
+        cat "$work/metrics-validation.log" >&2
+        fail 'Metrics configuration validation failed.'
+    fi
+    gateway_podman volume create --ignore lemongate-metrics-queue >/dev/null
     if gateway_podman container exists lemongate-metrics; then
         if gateway_systemctl is-active --quiet lemongate-metrics.service; then monitoring_was_running=true; fi
         monitoring_stopped=true
@@ -798,7 +820,7 @@ EOF
     # shellcheck disable=SC2016
     as_account lemongate "$gateway_home" sh -c 'umask 077; cat > "$1"' sh "$metrics_unit" <"$work/metrics-unit"
     gateway_systemctl daemon-reload
-    gateway_systemctl enable --now lemongate-metrics.service
+    gateway_systemctl enable --now lemongate-metrics.service >/dev/null
     local ready=false attempt
     for attempt in {1..20}; do
         if curl --noproxy '*' --fail --silent --show-error --max-time 2 http://127.0.0.1:18429/health >/dev/null 2>&1 &&
@@ -812,13 +834,13 @@ EOF
     "$ready" || fail 'The metrics listener did not become ready.'
     monitoring_success=true
     if [[ -n $monitoring_previous ]]; then gateway_podman rm "$monitoring_previous" >/dev/null; fi
-    printf 'Metrics forwarding is running. Check http://127.0.0.1:18429/targets and your remote metrics backend.\n'
+    printf 'Metrics forwarding is ready.\n'
 )
 
 # Remove only stopped installer snapshots and unused images from this project.
 postinstall_cleanup() {
     [[ $method == podman ]] || return 0
-    message 'Removing stopped gateway snapshots and unused LemonGate images.'
+    printf 'Removing unused LemonGate images...\n'
     local current container candidate
     current=$(gateway_podman inspect --format '{{.Image}}' lemongate) || return 0
     current=${current#sha256:}
@@ -846,12 +868,34 @@ finish_install() {
     mv "$config_home/install-method.new" "$config_home/install-method"
     success=true
     rm -f "$config_home/install-pending"
-    message "LemonGate $version is running ($method)."
-    printf 'HTTPS address: %s\n' "${origins//,/$'\n'HTTPS address: }"
-    printf 'Service: sudo -u lemongate env XDG_RUNTIME_DIR=/run/user/%s systemctl --user status lemongate\nPrivate backup: %s\n' "$(id -u lemongate)" "$backup"
-    printf 'Trust the public CA on your laptop: https://github.com/%s/blob/main/docs/trust.md\n' "$REPOSITORY"
-    printf 'Hostname aliases need LAN DNS or Avahi (.local); direct IP access needs neither. See docs/networking.md.\n'
-    printf 'Permit your configured HTTPS TCP port through the LAN firewall; see docs/troubleshooting.md.\nRerun the same installer to upgrade or reinstall.\n'
+    printf 'Gateway is ready.\n'
+}
+
+print_summary() {
+    printf '\n'
+    emphasise '1;32' "LemonGate $version is running ($method)."
+    printf '\n\n'
+    emphasise '1' 'Open in your browser'
+    printf '\n'
+    local address
+    local -a addresses
+    IFS=, read -r -a addresses <<<"$origins"
+    for address in "${addresses[@]}"; do
+        printf '  '
+        emphasise '1;36' "$address"
+        printf '\n'
+    done
+    if [[ ${monitoring_action:-none} != none ]]; then
+        printf '\nMetrics: forwarding enabled; local targets at http://127.0.0.1:18429/targets\n'
+    fi
+    message 'Manage the service'
+    printf '  '
+    emphasise '1;36' "sudo -u lemongate env XDG_RUNTIME_DIR=/run/user/$(id -u lemongate) systemctl --user status lemongate"
+    printf '\nBackup: %s\n' "$backup"
+    message 'Connection help'
+    printf '  CA trust: https://github.com/%s/blob/main/docs/trust.md\n' "$REPOSITORY"
+    printf '  DNS and firewall: https://github.com/%s/blob/main/docs/troubleshooting.md\n' "$REPOSITORY"
+    printf '\nRerun this installer to upgrade or reinstall.\n'
 }
 
 on_exit() {
@@ -938,6 +982,7 @@ main() {
     finish_install
     postinstall_cleanup
     setup_monitoring
+    print_summary
 }
 
 if [[ ${BASH_SOURCE[0]:-} == "$0" || -z ${BASH_SOURCE[0]:-} ]]; then main "$@"; fi
