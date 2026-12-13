@@ -23,7 +23,7 @@ scrape_configs:
       - targets: ['YOUR_SERVER_NAME_OR_IP:8443']
 ```
 
-Use an address saved by LemonGate setup and its configured port. Keep TLS verification enabled. Replace the CA file after an explicit fresh installation; ordinary upgrades retain it. The scrape key is an inference key, not a separately scoped monitoring credential.
+Use an address saved by LemonGate setup and its configured port. Keep TLS verification enabled. Replace the CA file if you deliberately replace the gateway state; ordinary upgrades retain it. The scrape key is an inference key, not a separately scoped monitoring credential.
 
 Keep vmagent's existing ST remote-write URL and authentication. The scrape job controls collection from LemonGate; remote-write settings control delivery to your metrics backend. Grafana queries that backend rather than scraping LemonGate directly. No ST endpoint or collector credentials are bundled with this project.
 

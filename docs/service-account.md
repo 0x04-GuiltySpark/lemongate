@@ -82,4 +82,4 @@ lg podman logs --tail 100 lemongate
 lg podman exec lemongate /usr/local/bin/lemongate origins
 ```
 
-Your own `podman ps` will not list the service account's containers. For older installations under your personal account, follow [migration](upgrades.md#move-an-existing-installation-to-the-service-account) before switching commands.
+Your own `podman ps` will not list the service account's containers.

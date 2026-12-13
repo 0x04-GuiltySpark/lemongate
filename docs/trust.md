@@ -1,6 +1,6 @@
 # Trust your LemonGate CA
 
-For server commands, first define `lg` from [service account setup](service-account.md#3-enable-startup-and-define-lg). It runs Podman and user services as `lemongate` using sudo. Existing personal-account installations must [migrate first](upgrades.md#move-an-existing-installation-to-the-service-account).
+For server commands, first define `lg` from [service account setup](service-account.md#3-enable-startup-and-define-lg). It runs Podman and user services as `lemongate` using sudo.
 
 The CA certificate tells your laptop which server to trust. It is public and does **not** grant access to Lemonade. Your API key or browser login is still required.
 

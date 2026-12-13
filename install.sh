@@ -27,15 +27,13 @@ as_account() {
 }
 gateway_podman() { as_account lemongate "$gateway_home" podman "$@"; }
 gateway_systemctl() { as_account lemongate "$gateway_home" systemctl --user "$@"; }
-legacy_podman() { as_account "$legacy_user" "$legacy_home" podman "$@"; }
-legacy_systemctl() { as_account "$legacy_user" "$legacy_home" systemctl --user "$@"; }
 # Explicit privilege boundary, also used by the isolated installer fixtures.
 root_do() { "$@"; }
 
 preflight() {
     [[ $(uname -s) == Linux ]] || fail 'This installer requires native Linux with systemd.'
     [[ $(id -u) == 0 ]] || fail 'Run this installer with sudo bash, or as root. Gateway processes still run rootless as lemongate.'
-    for tool in curl systemctl loginctl runuser getent useradd usermod tar sha256sum mktemp flock awk hostname grep install tr ps; do
+    for tool in curl systemctl loginctl runuser getent useradd usermod tar sha256sum mktemp flock awk hostname grep install tr; do
         command -v "$tool" >/dev/null || fail "Required command missing: $tool"
     done
     native_package=false
@@ -61,8 +59,7 @@ preflight() {
     native_config=/var/lib/lemonade/config.json
     native_keys=/etc/lemond.keys.env
     native_dropin=/etc/systemd/system/lemond.service.d/90-lemongate.conf
-    method='' existing=false migrating=false
-    if ! "$fresh"; then discover_installed_gateway; fi
+    discover_installed_gateway
     case $(uname -m) in x86_64) arch=amd64 ;; aarch64 | arm64) arch=arm64 ;; *) fail 'Only Linux amd64 and arm64 bundles are available.' ;; esac
     if command -v dnf >/dev/null; then
         package_manager=dnf
@@ -107,7 +104,6 @@ discover_installed_gateway() {
         [[ -x $bundle_link/bin/lemongate && -f $base/state/config.json ]] || fail 'The binary installation is incomplete; restore its current bundle/state from backup.'
     fi
     if [[ -z $method && -e $base/state/config.json ]]; then fail 'Existing binary state found without metadata; use the manual guide to recover it.'; fi
-    discover_legacy
 }
 
 prompt_secret() {
@@ -124,85 +120,7 @@ prompt_secret() {
     done
 }
 
-discover_legacy() {
-    migrating=false
-    [[ -n ${legacy_user:-} ]] || return 0
-    [[ $legacy_user =~ ^[a-zA-Z_][a-zA-Z0-9_.-]*\$?$ ]] || fail 'Invalid previous installation owner.'
-    # Completed migrations must not depend on the retired account's runtime.
-    if [[ -f $config_home/migrated-from ]] && [[ $(cat "$config_home/migrated-from") == "$legacy_user" ]]; then return 0; fi
-    local entry legacy_method=''
-    entry=$(getent passwd "$legacy_user") || fail 'Previous installation owner does not exist.'
-    legacy_home=$(cut -d: -f6 <<<"$entry")
-    [[ $legacy_home == /* && $(id -u "$legacy_user") != 0 ]] || fail 'Invalid previous installation account.'
-    legacy_base=$legacy_home/.local/share/lemongate
-    legacy_config=$legacy_home/.config/lemongate
-    legacy_unit=$legacy_home/.config/systemd/user/lemongate.service
-    if [[ -f $legacy_config/install-method ]]; then
-        IFS= read -r legacy_method <"$legacy_config/install-method"
-        [[ $legacy_method == podman || $legacy_method == binary ]] || fail 'Invalid previous installation metadata.'
-    fi
-    if command -v podman >/dev/null; then
-        if legacy_podman container exists lemongate; then
-            [[ $legacy_method != binary ]] || fail 'Previous owner has both installation methods.'
-            legacy_method=podman
-        else
-            local code=$?
-            [[ $code == 1 ]] || fail 'Cannot inspect rootless Podman for the previous owner. Restore its user runtime before migrating.'
-        fi
-    fi
-    [[ -n $legacy_method ]] || return 0
-    "$existing" && fail 'Both service-account and previous-user installations exist. Resolve the duplicate before continuing.'
-    [[ ! -e $legacy_config/install-pending ]] || fail 'Finish or recover the previous installation before migrating.'
-    if [[ -e $legacy_unit ]]; then
-        if [[ -L $legacy_unit ]] || ! grep -q '^# Managed by LemonGate install.sh$' "$legacy_unit"; then fail 'Previous service is customised; migrate using docs/upgrades.md.'; fi
-    fi
-    method=$legacy_method existing=true migrating=true
-}
-
 # ---- Dedicated account and rootless runtime ----
-archive_for_fresh_install() {
-    fresh_backup=$(mktemp -d "$backup_root/fresh-$(date -u +%Y%m%dT%H%M%SZ)-XXXXXXXX")
-    printf 'Previous gateway archives: %s\n' "$fresh_backup"
-    local account_uid retired
-    if [[ -n $legacy_user ]]; then
-        [[ $legacy_user =~ ^[a-zA-Z_][a-zA-Z0-9_.-]*\$?$ ]] || fail 'Invalid previous installation owner.'
-        legacy_home=$(getent passwd "$legacy_user" | cut -d: -f6)
-        [[ $legacy_home == /* && $(id -u "$legacy_user") != 0 ]] || fail 'Invalid previous installation account.'
-        legacy_unit=$legacy_home/.config/systemd/user/lemongate.service
-        if [[ -e $legacy_unit ]]; then
-            if [[ -L $legacy_unit ]] || ! grep -q '^# Managed by LemonGate install.sh$' "$legacy_unit"; then fail 'Custom personal-account service; stop it manually before a fresh installation.'; fi
-            legacy_systemctl disable --now lemongate.service
-            root_do mv -- "$legacy_unit" "$fresh_backup/personal.service"
-            legacy_systemctl daemon-reload
-        fi
-        if command -v podman >/dev/null && [[ -d $legacy_home/.local/share/containers || -e $fresh_backup/personal.service ]]; then
-            if legacy_podman container exists lemongate; then
-                legacy_podman inspect lemongate >"$fresh_backup/personal-container.json"
-                retired="lemongate-retired-$(date -u +%Y%m%dT%H%M%SZ)-$$"
-                legacy_podman stop --ignore lemongate >/dev/null
-                legacy_podman update --restart=no lemongate >/dev/null
-                legacy_podman rename lemongate "$retired"
-                printf '%s\n' "$retired" >"$fresh_backup/personal-container-name"
-            else
-                local code=$?
-                [[ $code == 1 ]] || fail 'Cannot inspect the previous gateway; restore its user runtime before retrying.'
-            fi
-        fi
-        if [[ -d $legacy_home/.config/lemongate ]]; then root_do mv -- "$legacy_home/.config/lemongate" "$fresh_backup/personal-installer-config"; fi
-    fi
-    if getent passwd lemongate >/dev/null; then
-        account_uid=$(id -u lemongate)
-        root_do loginctl disable-linger lemongate
-        root_do systemctl stop "user@$account_uid.service"
-        if loginctl show-user lemongate >/dev/null 2>&1; then root_do loginctl terminate-user lemongate; fi
-        [[ -z $(ps -u "$account_uid" -o pid=) ]] || fail 'The lemongate account still has running processes; stop them before archiving its home.'
-        if [[ -e $gateway_home ]]; then root_do mv -- "$gateway_home" "$fresh_backup/service-home"; fi
-        root_do install -d -m 700 -o lemongate -g lemongate "$gateway_home"
-    fi
-    if [[ -e $config_home ]]; then root_do mv -- "$config_home" "$fresh_backup/installer-config"; fi
-    method='' existing=false migrating=false
-}
-
 prepare_account() {
     if ! getent passwd lemongate >/dev/null; then
         [[ ! -e $gateway_home ]] || fail 'Unowned /var/lib/lemongate already exists; inspect it before creating the account.'
@@ -238,69 +156,7 @@ prepare_subids() {
     if ! command -v newuidmap >/dev/null || ! command -v newgidmap >/dev/null; then fail 'Install newuidmap/newgidmap (uidmap on Debian/Ubuntu, shadow-utils on Fedora, shadow on Arch/SUSE), then retry.'; fi
 }
 
-backup_legacy() {
-    legacy_enabled=false legacy_running=false
-    if [[ -e $legacy_unit ]]; then
-        cp -p "$legacy_unit" "$backup/legacy.service"
-        if legacy_systemctl is-enabled --quiet lemongate.service; then legacy_enabled=true; fi
-        if legacy_systemctl is-active --quiet lemongate.service; then legacy_running=true; fi
-    fi
-    if [[ $method == podman ]]; then
-        legacy_podman inspect lemongate >"$backup/legacy-container.json"
-        jq -e '.[0] | .HostConfig.NetworkMode == "host" and .Config.Cmd == ["run"] and (.Mounts | length == 1 and .[0].Destination == "/state" and .[0].Type == "volume")' "$backup/legacy-container.json" >/dev/null || fail 'Automatic account migration requires just one named /state volume. Preserve custom mounts with docs/upgrades.md.'
-        legacy_podman cp lemongate:/state/config.json - | tar -xO >"$work/gateway-config.json"
-        jq -e '.tls == "internal" and (.admin_key_file | test("^/state/credentials/admin-[A-Za-z0-9]+$")) and ((.password_file // "") == "") and .federation == null' "$work/gateway-config.json" >/dev/null || fail 'Migrate external secrets/custom TLS/provider configuration manually before changing accounts.'
-        legacy_running=$(jq -r '.[0].State.Running' "$backup/legacy-container.json")
-        legacy_restart=$(jq -r '.[0].HostConfig.RestartPolicy.Name // "no"' "$backup/legacy-container.json")
-        legacy_stopped=true
-        if [[ -e $legacy_unit ]]; then legacy_systemctl disable --now lemongate.service; fi
-        legacy_podman stop --ignore lemongate >/dev/null
-        legacy_podman volume export "$(jq -r '.[0].Mounts[0].Name' "$backup/legacy-container.json")" >"$backup/state.tar"
-    else
-        [[ -e $legacy_unit && -f $legacy_base/state/config.json ]] || fail 'Previous binary installation is incomplete.'
-        jq -e --arg path "$legacy_base/state/credentials/" '.tls == "internal" and (.admin_key_file | startswith($path)) and (.admin_key_file | split("/")[-1] | test("^admin-[A-Za-z0-9]+$")) and ((.password_file // "") == "") and .federation == null' "$legacy_base/state/config.json" >/dev/null || fail 'Migrate external secrets/custom configuration manually before changing accounts.'
-        legacy_stopped=true
-        legacy_systemctl disable --now lemongate.service
-        as_account "$legacy_user" "$legacy_home" flock -n "$legacy_base/state/.run.lock" tar -C "$legacy_base/state" -cpf - . >"$backup/state.tar"
-    fi
-    tar -tf "$backup/state.tar" >/dev/null
-    printf '%s\n' "$legacy_user" >"$backup/previous-owner"
-}
-
-import_legacy() {
-    printf '%s\n' "$backup" >"$config_home/install-pending"
-    if [[ $method == podman ]]; then
-        # Never import into an existing volume or overwrite a partial migration.
-        if gateway_podman volume exists lemongate-state; then fail 'Target volume already exists; inspect the previous migration before retrying.'; fi
-        gateway_podman volume create lemongate-state >/dev/null
-        gateway_podman volume import lemongate-state - <"$backup/state.tar"
-        gateway_podman create --name lemongate --network host -v lemongate-state:/state "$image" run >/dev/null
-    else
-        [[ ! -e $base/state ]] || fail 'Target binary state already exists; inspect it before retrying.'
-        as_account lemongate "$gateway_home" mkdir -m 700 "$base/state"
-        as_account lemongate "$gateway_home" tar -C "$base/state" --no-same-owner -xpf - <"$backup/state.tar"
-        jq --arg prefix "$base/state/credentials/" '.admin_key_file=($prefix + (.admin_key_file | split("/")[-1]))' "$base/state/config.json" >"$work/migrated-config.json"
-        # shellcheck disable=SC2016 # Positional parameter belongs to the child shell.
-        as_account lemongate "$gateway_home" sh -c 'umask 077; cat > "$1"' sh "$base/state/config.json" <"$work/migrated-config.json"
-    fi
-    printf '%s\n' "$method" >"$config_home/install-method"
-    # Only the destination copy is touched; the original state remains intact.
-}
-
-restore_legacy() {
-    if [[ $method == podman ]]; then legacy_podman update --restart="${legacy_restart:-no}" lemongate >/dev/null || true; fi
-    if "$legacy_enabled"; then legacy_systemctl enable lemongate.service || true; fi
-    if "$legacy_running"; then
-        if [[ -e $legacy_unit ]]; then
-            legacy_systemctl start lemongate.service || true
-        elif [[ $method == podman ]]; then legacy_podman start lemongate >/dev/null || true; fi
-    fi
-    printf 'Previous installation retained; resolve the failed destination from its private backup before retrying.\n' >&2
-}
-
 collect_settings() {
-    if "$fresh"; then message 'Fresh install: retire previous gateways and archive their state. Choose credentials again; laptop CA trust must be updated.'; fi
-    if "$migrating"; then message "Migrate the $legacy_user $method installation to lemongate, preserving state and CA. Keep the old copy stopped for recovery."; fi
     if "$existing"; then
         message "Detected $method installation. Upgrade/reinstall the latest release; retain credentials, state and CA."
     else
@@ -397,10 +253,6 @@ download() {
 stage_release() {
     download "https://api.github.com/repos/$REPOSITORY/releases/latest" "$work/release.json"
     version=$(jq -er '.tag_name | select(test("^v[0-9]+\\.[0-9]+\\.[0-9]+$"))' "$work/release.json")
-    # File-based managed setup first ships in v0.4.0.
-    local major minor remainder
-    IFS=. read -r major minor remainder <<<"${version#v}"
-    if ! [[ $remainder =~ ^[0-9]+$ ]] || ! ((10#$major > 0 || 10#$minor >= 4)); then fail 'The latest release does not yet contain the guided installer support (requires v0.4.0 or later).'; fi
     image="$IMAGE_NAME:$version"
     if [[ $method == podman ]]; then
         gateway_podman pull "$image"
@@ -438,10 +290,6 @@ stage_release() {
 backup_installation() {
     backup=$(mktemp -d "$backup_root/$(date -u +%Y%m%dT%H%M%SZ)-XXXXXXXX")
     if [[ -f $unit_file ]]; then cp -p "$unit_file" "$backup/lemongate.service"; fi
-    if "$migrating"; then
-        backup_legacy
-        return
-    fi
     if "$existing"; then
         if [[ $method == podman ]]; then
             gateway_podman inspect lemongate >"$backup/container.json"
@@ -711,11 +559,6 @@ finish_install() {
     printf '%s\n' "$method" >"$config_home/install-method.new"
     mv "$config_home/version.new" "$config_home/version"
     mv "$config_home/install-method.new" "$config_home/install-method"
-    if "$migrating"; then
-        if [[ $method == podman ]]; then legacy_podman update --restart=no lemongate >/dev/null; fi
-        printf '%s\n' "$legacy_user" >"$config_home/migrated-from"
-        printf 'Previous %s installation is retained stopped; private migration backup: %s\n' "$legacy_user" "$backup"
-    fi
     success=true
     rm -f "$config_home/install-pending"
     message "LemonGate $version is running ($method)."
@@ -746,7 +589,7 @@ on_exit() {
             if ! "$native_was_enabled"; then root_do systemctl disable lemond.service || true; fi
             if "$native_was_running"; then root_do systemctl start lemond.service || true; fi
         fi
-        # Do not run an old binary against possibly migrated state. Preserve both
+        # Do not run an old binary against possibly changed state. Preserve both
         # containers/bundles and the stopped-state snapshot for explicit recovery.
         if [[ ${started_new:-false} == true ]]; then
             gateway_systemctl disable --now lemongate.service || true
@@ -763,32 +606,14 @@ on_exit() {
             fi
         fi
     fi
-    if [[ ${success:-false} != true && -n ${fresh_backup:-} ]]; then printf 'Previous gateway archives retained: %s\n' "$fresh_backup" >&2; fi
     [[ -z ${work:-} ]] || rm -rf -- "$work"
     [[ -z ${stage:-} ]] || rm -rf -- "$stage"
     [[ -z ${setup:-} ]] || rm -rf -- "$setup"
-    if [[ ${success:-false} != true && ${legacy_stopped:-false} == true ]]; then restore_legacy; fi
     exit "$code"
 }
 
 main() {
-    legacy_user=${SUDO_USER:-}
-    fresh=false
-    while (($#)); do
-        case $1 in
-        --fresh)
-            fresh=true
-            shift
-            ;;
-        --migrate-user)
-            [[ $# -ge 2 ]] || fail '--migrate-user requires an account name.'
-            legacy_user=$2
-            shift 2
-            ;;
-        *) fail 'Usage: install.sh [--fresh] [--migrate-user PREVIOUS_OWNER]' ;;
-        esac
-    done
-    [[ $legacy_user != root && $legacy_user != lemongate ]] || legacy_user=''
+    [[ $# == 0 ]] || fail 'No arguments are needed. Rerun to upgrade; use interactive init to change configuration (docs/install.md).'
     export LC_ALL=C
     set +x
     set +a
@@ -801,11 +626,10 @@ main() {
     exec 9>"${backup_root%/backups}/install.lock"
     flock -n 9 || fail 'Another installer is running.'
     work=$(mktemp -d "${backup_root%/backups}/.install.XXXXXXXX")
-    success=false native_changed=false started_new=false gateway_stopped=false backup='' old_container='' stage='' setup='' legacy_stopped=false fresh_backup=''
+    success=false native_changed=false started_new=false gateway_stopped=false backup='' old_container='' stage='' setup=''
     trap on_exit EXIT
     trap 'exit 130' INT
     trap 'exit 143' TERM HUP
-    if "$fresh"; then archive_for_fresh_install; fi
     prepare_account
     as_account lemongate "$gateway_home" mkdir -p "$base" "$(dirname "$unit_file")"
     root_do install -d -m 700 "$config_home"
@@ -813,7 +637,6 @@ main() {
     choose_method
     stage_release
     backup_installation
-    if "$migrating"; then import_legacy; fi
     if ! "$existing"; then
         printf '%s\n' "$backup" >"$config_home/install-pending"
         initialise_state

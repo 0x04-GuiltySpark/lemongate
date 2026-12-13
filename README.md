@@ -18,9 +18,11 @@ curl -fsSL --proto '=https' --tlsv1.2 \
   https://raw.githubusercontent.com/0x04-GuiltySpark/lemongate/main/install.sh | sudo bash
 ```
 
-The [installer](install.sh) requires sudo/root, creates a dedicated `lemongate` account, prefers rootless Podman and falls back to a verified binary bundle with a user systemd service. It configures native Lemonade and startup after reboot. **Rerun the same command to upgrade or reinstall the latest release**, keeping the detected method, credentials and CA. Existing personal-account installs use the [migration checks](docs/upgrades.md#move-an-existing-installation-to-the-service-account).
+The [installer](install.sh) requires sudo/root, creates a dedicated `lemongate` account, prefers rootless Podman and falls back to a verified binary bundle with a user systemd service. It configures native Lemonade and startup after reboot. **Rerun the same command to upgrade or reinstall the latest release**, keeping the detected method, credentials and CA.
 
 Requires native Linux with systemd and sudo/root access. Gateway services run as `lemongate`, independently of your login. Existing `lemongate` Podman containers and installer-managed binary services are detected; custom service units use the manual guides below. Allow the HTTPS port through your LAN firewall and [trust the CA](docs/trust.md) on your laptop.
+
+To change passwords or addresses, use [reconfiguration](docs/install.md#reconfigure); rerunning the installer keeps those settings.
 
 ## Screenshots
 
@@ -70,7 +72,7 @@ Follow [upgrade and recovery](docs/upgrades.md) for backup, container replacemen
 go test -race ./...
 go vet ./...
 node scripts/test-console.mjs
-scripts/release-build.sh v0.6.0
+scripts/release-build.sh v0.6.1
 ```
 
 LemonGate’s Go components use the standard library. Releases include pinned AuthCrunch and third-party licences; no model weights are bundled. LemonGate is MIT licensed.

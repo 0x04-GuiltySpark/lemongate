@@ -1,6 +1,6 @@
 # Set up Lemonade on a Linux server
 
-For server commands, first define `lg` from [service account setup](service-account.md#3-enable-startup-and-define-lg). It runs Podman and user services as `lemongate` using sudo. Existing personal-account installations must [migrate first](upgrades.md#move-an-existing-installation-to-the-service-account).
+For server commands, first define `lg` from [service account setup](service-account.md#3-enable-startup-and-define-lg). It runs Podman and user services as `lemongate` using sudo.
 
 First [initialise and start LemonGate](install.md#1-choose-credentials), choosing your two API keys and browser password. Then follow this guide to install native Lemonade with those same keys. Run the system-service commands below on your Lemonade server with administrative access. Run LemonGate’s rootless Podman commands as your normal user.
 
@@ -55,7 +55,7 @@ Current native Debian/Ubuntu and Fedora system services run as `lemonade`. **Con
 | Default Hugging Face model cache | `<service-account-home>/.cache/huggingface/hub`. |
 | Default rootless Podman images/layers | `<service-account-home>/.local/share/containers`, unless container storage is configured elsewhere. |
 
-The [v2026.50.10 RPM installer](https://github.com/lemonade-sdk/lemonade/blob/v2026.50.10/src/cpp/postinst-rpm) creates the account with home `/opt/var/lib/lemonade`. Models and container layers can therefore remain under `/opt` while **`/var/lib/lemonade/config.json` is still the active config**. The [Debian installer](https://github.com/lemonade-sdk/lemonade/blob/v2026.50.10/contrib/debian/lemonade-server.postinst) instead uses `/var/lib/lemonade` as home and migrates the legacy home; do not assume that migration also happens on Fedora.
+The [v2026.50.10 RPM installer](https://github.com/lemonade-sdk/lemonade/blob/v2026.50.10/src/cpp/postinst-rpm) creates the account with home `/opt/var/lib/lemonade`. Models and container layers can therefore remain under `/opt` while **`/var/lib/lemonade/config.json` is still the active config**. The [Debian installer](https://github.com/lemonade-sdk/lemonade/blob/v2026.50.10/contrib/debian/lemonade-server.postinst) uses `/var/lib/lemonade` as home. Check the installed account and unit on each distribution.
 
 Confirm the home with `getent` above and the config directory with the startup log. Explicit directory settings can override defaults. Do not move model caches or container storage just to match the config path. See [upstream configuration](https://lemonade-server.ai/docs/guide/configuration/). If the log does not identify the directory, inspect `systemctl cat lemond` locally; avoid sharing environment files or unredacted unit output containing secrets.
 

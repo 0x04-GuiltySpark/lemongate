@@ -1,6 +1,6 @@
 # File-based setup for automation
 
-The normal [interactive setup](install.md#2-run-interactive-setup) needs only the private state volume. Automation can still initialise a **new** installation from mounted secret files.
+The normal [interactive setup](install.md#2-run-interactive-setup) needs only the private state volume. Automation can initialise a **new** installation from mounted secret files.
 
 | File | Content |
 | --- | --- |
@@ -12,7 +12,7 @@ First complete [service account setup](service-account.md) and define `lg`. Crea
 ```bash
 SERVER_NAME=$(hostname -s)
 HTTPS_PORT=8443
-IMAGE=ghcr.io/0x04-guiltyspark/lemongate:v0.6.0
+IMAGE=ghcr.io/0x04-guiltyspark/lemongate:v0.6.1
 lg podman volume create lemongate-state
 lg podman run --rm --network host --hostname "$SERVER_NAME" \
   -v lemongate-state:/state -v "/var/lib/lemongate/secrets:/secrets:ro,Z" \
@@ -28,7 +28,7 @@ Install/enable the user service from [manual installation](install.md#3-start-le
 
 Next [install/configure native Lemonade](linux-server.md) with the same admin key, a different regular API key and the saved origin list before browser use. Remove `:Z` on hosts without SELinux.
 
-File-based init refuses an existing configuration, preventing unattended identity replacement. Use `configure` for address changes or [interactive migration](upgrades.md#migrate-from-external-secret-files) to move credentials into state. Retain external mounts while configuration references them, including any OIDC client-secret file.
+File-based init refuses an existing configuration, preventing unattended identity replacement. Use `configure` for address changes or interactive `init` to change credentials. Retain external mounts while configuration references them, including any OIDC client-secret file.
 
 ## Back up external secrets
 

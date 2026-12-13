@@ -23,7 +23,7 @@ Generate each API key with your password manager or run `openssl rand -hex 32` t
 ```bash
 SERVER_NAME=$(hostname -s)
 HTTPS_PORT=8443
-IMAGE=ghcr.io/0x04-guiltyspark/lemongate:v0.6.0
+IMAGE=ghcr.io/0x04-guiltyspark/lemongate:v0.6.1
 ```
 
 Change `HTTPS_PORT` now to choose another unprivileged port, such as 9443. Optionally [install Avahi](networking.md#install-avahi-on-the-server) for `.local` discovery without router DNS.
@@ -97,17 +97,22 @@ Hover over the green corner to expand the leaf and reveal **Log out of LemonGate
 
 Open `/_lemongate/connect` on the same HTTPS address for the CA fingerprint and API URL. Supply regular `LEMONADE_API_KEY` to your harness ([harness setup](trust.md#connect-a-harness)).
 
-## Run setup again
+## Reconfigure
 
-Stop the service, repeat the interactive setup command from step 2, then start it:
+The quick installer upgrades/reinstalls and keeps your settings. To change the browser password, admin key or HTTPS addresses, first [back up state](upgrades.md#1-back-up), define `lg` from [service account setup](service-account.md#3-enable-startup-and-define-lg), then run:
 
 ```bash
+IMAGE=$(lg podman inspect --format '{{.Image}}' lemongate)
 lg systemctl --user stop lemongate
-# Repeat the lg podman run --rm -it ... init command above.
+lg podman run --rm -it --network host -v lemongate-state:/state "$IMAGE" init
 lg systemctl --user start lemongate
 ```
 
-Enter keeps current settings/credentials where available. Confirm to save; cancel to leave configuration unchanged. Users and CA are retained. If changing API keys or addresses, update native Lemonade to match. For older external secret mounts, follow [migration](upgrades.md#migrate-from-external-secret-files) before removing them.
+Press Enter to keep a current value. Confirm to save; cancel leaves configuration unchanged. Users and CA are retained. Keep the volume used by your installation if it differs from `lemongate-state`.
+
+If changing the admin key, set the same `LEMONADE_ADMIN_API_KEY` in `/etc/lemond.keys.env`. The regular harness key is configured only as `LEMONADE_API_KEY` in that file. If changing addresses, update native `allowed_origins`, the firewall and harness URLs ([native configuration](linux-server.md)). Restart `lemond` after changing its settings. A browser password change needs no native Lemonade changes.
+
+For address-only changes without prompts, use [`configure`](usage.md#change-hostname-ip-or-port). Binary installs use `/opt/lemongate/current/bin/lemongate init --state /var/lib/lemongate/.local/share/lemongate/state` through `lg` while the service is stopped.
 
 ## Deployment notes
 

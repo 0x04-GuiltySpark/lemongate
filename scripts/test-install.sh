@@ -62,7 +62,7 @@ fixture() {
     mkdir -p "$work" "$base/backups" "$config_home"
     events=$fixture_root/events
     : >"$events"
-    arch=amd64 package_manager=dnf method='' existing=false migrating=false legacy_user='' fresh=false
+    arch=amd64 package_manager=dnf method='' existing=false
     success=false native_changed=false started_new=false gateway_stopped=false
     backup='' old_container='' stage=''
     mock_podman=true mock_package=true mock_unit=true mock_ready=true mock_bad_checksum=false mock_create_fail=false
@@ -73,19 +73,19 @@ fixture() {
         local account=$1 account_home=$2
         shift 2
         printf 'as %s %s\n' "$account" "$*" >>"$events"
-        [[ $account_home == "$gateway_home" || $account_home == "${legacy_home:-}" ]]
+        [[ $account == lemongate && $account_home == "$gateway_home" ]]
         "$@"
     }
     root_do() { sudo "$@"; }
     prepare_subids() { printf 'subids lemongate\n' >>"$events"; }
-    version=v0.4.0 server_name=fixture port=9443
+    version=v0.6.0 server_name=fixture port=9443
     api_key=regular-key-fixture-12345 admin_key=admin-key-fixture-12345 browser_password=browser-password-fixture-12345
     mock_state=$fixture_root/mock-state
     prepare_bundle
 }
 
 prepare_bundle() {
-    local folder=$fixture_root/release/lemongate_0.4.0_linux_amd64
+    local folder=$fixture_root/release/lemongate_0.6.0_linux_amd64
     mkdir -p "$folder/bin" "$folder/licenses"
     cp "$scratch/fixture-cli" "$folder/bin/lemongate"
     cp "$scratch/fixture-cli" "$folder/bin/lemongate-adapter"
@@ -112,7 +112,7 @@ getent() {
     if [[ ${2:-} == lemongate ]]; then
         "$mock_account_exists" || return 2
         printf 'lemongate:x:1001:1001::%s:/usr/sbin/nologin\n' "$gateway_home"
-    else printf 'previous:x:1000:1000::%s:/bin/bash\n' "$legacy_home"; fi
+    else return 2; fi
 }
 uname() { if [[ $1 == -s ]]; then printf 'Linux\n'; else printf 'x86_64\n'; fi; }
 rpm() { "$mock_package"; }
@@ -141,7 +141,6 @@ systemctl() {
         ;;
     esac
 }
-ps() { :; }
 loginctl() {
     printf 'linger %s\n' "$*" >>"$events"
 }
@@ -204,11 +203,11 @@ curl() {
         esac
     done
     if [[ $url == https://api.github.com/* ]]; then
-        printf '{"tag_name":"v0.4.0"}\n' >"$output"
+        printf '{"tag_name":"v0.6.0"}\n' >"$output"
     elif [[ $url == */SHA256SUMS ]]; then
         if "$mock_bad_checksum"; then
-            printf '%064d  lemongate_0.4.0_linux_amd64.tar.gz\n' 0 >"$output"
-        else printf '%s  lemongate_0.4.0_linux_amd64.tar.gz\n' "$mock_checksum" >"$output"; fi
+            printf '%064d  lemongate_0.6.0_linux_amd64.tar.gz\n' 0 >"$output"
+        else printf '%s  lemongate_0.6.0_linux_amd64.tar.gz\n' "$mock_checksum" >"$output"; fi
     elif [[ $url == *.tar.gz ]]; then
         cp "$fixture_root/bundle.tar.gz" "$output"
     elif [[ $url == http://127.0.0.1:13305/* ]]; then
@@ -550,121 +549,6 @@ case_subid_allocation() (
     printf 'PASS subordinate ID allocation avoids both existing maps\n'
 )
 
-legacy_fixture() {
-    legacy_user=previous legacy_home=$fixture_root/previous
-    legacy_base=$legacy_home/.local/share/lemongate
-    legacy_unit=$legacy_home/.config/systemd/user/lemongate.service
-    legacy_state=$fixture_root/legacy-state
-    mkdir -p "$legacy_state/credentials" "$(dirname "$legacy_unit")"
-    printf '# Managed by LemonGate install.sh\n' >"$legacy_unit"
-    printf 'fixture-private-ca\n' >"$legacy_state/ca-key"
-    printf 'admin-key-fixture-12345' >"$legacy_state/credentials/admin-fixture"
-    jq -n '{origin:"https://fixture:9443",admin_key_file:"/state/credentials/admin-fixture",password_hash:"fixture-hash",tls:"internal"}' >"$legacy_state/config.json"
-    cp "$legacy_state/config.json" "$fixture_root/original-legacy-config"
-    jq -n '[{HostConfig:{NetworkMode:"host",RestartPolicy:{Name:"unless-stopped"}},Config:{Cmd:["run"]},State:{Running:true},Mounts:[{Destination:"/state",Type:"volume",Name:"old-state"}]}]' >"$fixture_root/legacy-inspect.json"
-    legacy_podman() {
-        printf 'legacy podman %s\n' "$*" >>"$events"
-        case $1 in
-        inspect) cat "$fixture_root/legacy-inspect.json" ;;
-        cp) tar -C "$legacy_state" -cpf - config.json ;;
-        volume) tar -C "$legacy_state" -cpf - . ;;
-        stop | start | update | rename) : ;;
-        container) [[ $2 == exists && $3 == lemongate ]] ;;
-        *) return 93 ;;
-        esac
-    }
-    legacy_systemctl() { printf 'legacy service %s\n' "$*" >>"$events"; }
-}
-
-case_account_migration() (
-    fixture
-    method=podman existing=true migrating=true
-    legacy_fixture
-    stage_release
-    backup_installation
-    import_legacy
-    read_origins
-    start_gateway
-    finish_install
-    cmp "$fixture_root/original-legacy-config" "$legacy_state/config.json"
-    cmp "$legacy_state/ca-key" "$mock_state/ca-key"
-    cmp "$legacy_state/credentials/admin-fixture" "$mock_state/credentials/admin-fixture"
-    [[ $(cat "$config_home/migrated-from") == previous && ! -e $config_home/install-pending ]]
-    grep -q 'legacy service disable --now lemongate.service' "$events"
-    grep -q 'legacy podman update --restart=no lemongate' "$events"
-    printf 'PASS Podman account migration retains identity and original state\n'
-)
-
-case_migration_failure() (
-    fixture
-    method=podman existing=true migrating=true
-    legacy_fixture
-    stage_release
-    backup_installation
-    set +e
-    (
-        trap on_exit EXIT
-        import_legacy
-        exit 42
-    ) >"$work/failure" 2>&1
-    code=$?
-    set -e
-    [[ $code == 42 && -f $config_home/install-pending ]]
-    cmp "$fixture_root/original-legacy-config" "$legacy_state/config.json"
-    grep -q 'legacy service start lemongate.service' "$events"
-    grep -q 'legacy podman update --restart=unless-stopped' "$events"
-    printf 'PASS failed account migration resumes unchanged original\n'
-)
-
-case_custom_migration_refused() (
-    fixture
-    method=podman existing=true migrating=true
-    legacy_fixture
-    jq '.[0].Mounts += [{Destination:"/secrets",Type:"bind",Source:"/private"}]' "$fixture_root/legacy-inspect.json" >"$work/inspect"
-    mv "$work/inspect" "$fixture_root/legacy-inspect.json"
-    if (backup_installation) >"$work/output" 2>&1; then exit 1; fi
-    grep -q 'Automatic account migration requires' "$work/output"
-    if grep -q 'legacy service disable\|legacy podman stop' "$events"; then exit 1; fi
-    printf 'PASS custom migration refuses before stopping the original\n'
-)
-
-case_binary_account_migration() (
-    fixture
-    method=binary existing=true migrating=true
-    legacy_fixture
-    mkdir -p "$legacy_base/state"
-    cp -a "$legacy_state/." "$legacy_base/state/"
-    jq --arg prefix "$legacy_base/state/credentials/" '.admin_key_file=($prefix+"admin-fixture")' "$legacy_state/config.json" >"$legacy_base/state/config.json"
-    cp "$legacy_base/state/config.json" "$fixture_root/original-binary-config"
-    stage_release
-    backup_installation
-    import_legacy
-    read_origins
-    start_gateway
-    finish_install
-    cmp "$fixture_root/original-binary-config" "$legacy_base/state/config.json"
-    cmp "$legacy_state/ca-key" "$base/state/ca-key"
-    jq -e --arg key "$base/state/credentials/admin-fixture" '.admin_key_file==$key and .password_hash=="fixture-hash"' "$base/state/config.json" >/dev/null
-    [[ $(cat "$config_home/install-method") == binary ]]
-    printf 'PASS binary account migration retains CA and relocates managed credential path\n'
-)
-
-case_migration_discovery() (
-    fixture
-    legacy_fixture
-    legacy_config=$legacy_home/.config/lemongate
-    mkdir -p "$legacy_config"
-    printf 'binary\n' >"$legacy_config/install-method"
-    mock_podman=false
-    discover_legacy
-    [[ $migrating == true && $existing == true && $method == binary ]]
-    printf '%s\n' "$legacy_user" >"$config_home/migrated-from"
-    migrating=false
-    discover_legacy
-    [[ $migrating == false ]]
-    printf 'PASS previous-owner discovery and repeat-upgrade migration marker\n'
-)
-
 case_readiness_diagnostics() (
     fixture
     method=podman
@@ -704,39 +588,6 @@ case_default_mount_options() (
     printf 'PASS standard volume security options survive replacement\n'
 )
 
-case_fresh_install() (
-    fixture
-    legacy_fixture
-    fresh=true
-    backup_root=$fixture_root/private/backups
-    config_home=$fixture_root/etc/lemongate
-    mkdir -p "$backup_root" "$config_home" "$legacy_home/.config/lemongate"
-    printf 'partial-config\n' >"$config_home/install-pending"
-    printf 'old-personal-method\n' >"$legacy_home/.config/lemongate/install-method"
-    printf 'old-service-state\n' >"$gateway_home/old-state"
-    printf '{"native":"keep"}\n' >"$native_config"
-    archive_for_fresh_install
-    [[ -f $fresh_backup/service-home/old-state && ! -e $gateway_home/old-state ]]
-    [[ -f $fresh_backup/installer-config/install-pending && ! -e $config_home/install-pending ]]
-    [[ -f $fresh_backup/personal-installer-config/install-method && ! -e $legacy_home/.config/lemongate/install-method ]]
-    [[ -f $fresh_backup/personal.service && ! -e $legacy_unit ]]
-    [[ $existing == false && $migrating == false && -z $method ]]
-    grep -q 'legacy podman rename lemongate lemongate-retired-' "$events"
-    grep -q 'sudo systemctl stop user@1001.service' "$events"
-    jq -e '.native=="keep"' "$native_config" >/dev/null
-    printf 'PASS fresh setup retires personal service and archives partial state without touching native Lemonade\n'
-)
-
-case_fresh_discovery() (
-    fixture
-    fresh=true mock_account_exists=false
-    discover_installed_gateway() { fail 'Fresh setup entered upgrade discovery.'; }
-    preflight
-    [[ $existing == false && $migrating == false && -z $method ]]
-    if grep -q '^sudo ' "$events"; then exit 1; fi
-    printf 'PASS explicit fresh setup bypasses previous installation discovery before host changes\n'
-)
-
 case_binary
 case_podman
 case_selection
@@ -751,13 +602,6 @@ case_unavailable_user_manager
 case_account_command_boundary
 case_new_account
 case_subid_allocation
-case_account_migration
-case_migration_failure
-case_custom_migration_refused
-case_binary_account_migration
-case_migration_discovery
 case_readiness_diagnostics
 case_wrong_network_refused
 case_default_mount_options
-case_fresh_install
-case_fresh_discovery

@@ -1,6 +1,6 @@
 # Troubleshooting
 
-For server commands, first define `lg` from [service account setup](service-account.md#3-enable-startup-and-define-lg). It runs Podman and user services as `lemongate` using sudo and changes to that account’s home, avoiding permission errors from your private working directory. Existing personal-account installations must [migrate first](upgrades.md#move-an-existing-installation-to-the-service-account).
+For server commands, first define `lg` from [service account setup](service-account.md#3-enable-startup-and-define-lg). It runs Podman and user services as `lemongate` using sudo and changes to that account’s home, avoiding permission errors from your private working directory.
 
 ## Start with container logs
 
@@ -96,7 +96,7 @@ After changing rules, repeat ping **from the laptop**. If it still times out, ch
 
 ## Username or email at login
 
-v0.3.2 selects the configured local account automatically and asks only for the browser password. Earlier releases use username `admin` by default, or the custom `--username` printed by setup. No email setup is required. This account is separate from your Linux login and native API keys.
+LemonGate selects the configured local account automatically and asks only for the browser password. No email setup is required. This account is separate from your Linux login and native API keys.
 
 ## Startup messages
 
@@ -116,11 +116,11 @@ Allow **all** saved HTTPS addresses in native Lemonade’s `allowed_origins`, as
 
 ## “Portal application not enabled” or a broken login QR image
 
-Older releases displayed stock AuthCrunch links for account registration, recovery, support and a QR code containing the login URL. LemonGate deliberately blocks these unused routes; this message does not mean Lemonade is disabled. Upgrade to v0.3.2 or later for the branded login without those controls, then refresh the page. Enter the chosen browser password; open `/` to manage Lemonade.
+LemonGate blocks unused AuthCrunch account-registration, recovery, support and QR routes. Open `/auth/login` for the password form, or `/` to manage Lemonade after signing in.
 
 ## Browser signs out after a few minutes
 
-v0.3.4 and earlier issued five-minute access tokens. Upgrade to v0.3.5 or later, then log out and back in once. New local sessions last twelve hours from sign-in, including unattended time, and independent browsers can stay signed in together. Logging out in one browser leaves the other signed in.
+Local sessions last twelve hours from sign-in, including unattended time, and independent browsers can stay signed in together. Logging out in one browser leaves the other signed in.
 
 ## Repeated model-list 401s in Lemonade logs
 
