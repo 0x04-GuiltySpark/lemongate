@@ -185,6 +185,10 @@ func TestHeaderAmbiguityAndRedirects(t *testing.T) {
 			w.WriteHeader(401)
 			return
 		}
+		if r.UserAgent() == "LemonGate upstream-auth-check" {
+			w.WriteHeader(200)
+			return
+		}
 		w.Header().Set("Set-Cookie", "gateway=stolen; Domain=lemongate.test")
 		w.Header().Set("Location", "https://evil.test/")
 		w.WriteHeader(302)
@@ -212,6 +216,10 @@ func TestStreamingFlushAndCancellation(t *testing.T) {
 			h, _ := setup(t, func(w http.ResponseWriter, r *http.Request) {
 				if r.Header.Get("Authorization") == "" {
 					w.WriteHeader(401)
+					return
+				}
+				if r.URL.Path == "/v1/models" {
+					w.WriteHeader(200)
 					return
 				}
 				w.Header().Set("Content-Type", "text/event-stream")
@@ -301,6 +309,10 @@ func TestWebSocketCredentialBoundary(t *testing.T) {
 				if r.Header.Get("Authorization") != expected || r.Header.Get("Cookie") != "" {
 					t.Error("wrong WS credential boundary")
 				}
+				if r.URL.Path == "/v1/models" {
+					w.WriteHeader(200)
+					return
+				}
 				c, rw, e := w.(http.Hijacker).Hijack()
 				if e != nil {
 					t.Error(e)
@@ -354,6 +366,10 @@ func TestAliasesKeepBrowserAndMachineRequestsOnTheirOwnOrigin(t *testing.T) {
 		key := r.Header.Get("Authorization")
 		if key == "" {
 			w.WriteHeader(401)
+			return
+		}
+		if r.UserAgent() == "LemonGate upstream-auth-check" {
+			w.WriteHeader(200)
 			return
 		}
 		seen <- forwarded{r.Host, r.Header.Get("Origin"), key, r.Header.Get("X-Lemongate-Origin")}
@@ -504,7 +520,7 @@ func TestAPIPrefixDiscoveryStatsAndCredentials(t *testing.T) {
 		if r.URL.Path != "/v1/models" && r.URL.Path != "/v1/stats" && r.URL.Path != "/v1/chat/completions" {
 			t.Errorf("unexpected upstream path %s", r.URL.Path)
 		}
-		if r.URL.Query().Get("sample") != "1" {
+		if r.UserAgent() != "LemonGate upstream-auth-check" && r.URL.Query().Get("sample") != "1" {
 			t.Error("query lost")
 		}
 		w.Header().Set("Content-Type", "text/event-stream")
@@ -546,6 +562,10 @@ func TestMetricsReadOnlyNativeCredentials(t *testing.T) {
 	h, _ := setup(t, func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Authorization") != "Bearer "+native {
 			w.WriteHeader(401)
+			return
+		}
+		if r.URL.Path == "/v1/models" && r.UserAgent() == "LemonGate upstream-auth-check" {
+			w.WriteHeader(200)
 			return
 		}
 		if r.URL.Path != "/metrics" {

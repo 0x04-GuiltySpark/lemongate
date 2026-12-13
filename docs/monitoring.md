@@ -13,7 +13,7 @@ Run the [quick installer](../README.md#quick-start-or-upgrade) and answer **y** 
 | `METRICS_REMOTE_WRITE_BASIC_AUTH_PASS` | Password, entered without echo. |
 | `NODE_CLUSTER` | Optional cluster label, default `default`. |
 
-The local collector scrapes Lemonade directly over authenticated HTTP loopback, using the gateway’s configured upstream. Metrics forwarding to the remote receiver uses HTTPS. This avoids a proxy authentication probe and its native 401 log every ten seconds. Remote API calls through LemonGate still perform their security probes.
+The local collector scrapes Lemonade directly over authenticated HTTP loopback, using the gateway’s configured upstream. Metrics forwarding to the remote receiver uses HTTPS. This avoids a proxy authentication probe and its native 401 log every ten seconds. Remote API calls through LemonGate verify new or expired key fingerprints; see [authentication checks](troubleshooting.md#repeated-model-list-401s-in-lemonade-logs).
 
 The installer reuses the native regular key, or prompts if it cannot read its literal configuration. vmagent runs as the same rootless `lemongate` account, with its own user service and persistent queue. Podman is required for the collector, including alongside a binary gateway.
 

@@ -41,6 +41,7 @@ type Handler struct {
 	caFile    string
 	client    *http.Client
 	proxy     *httputil.ReverseProxy
+	keys      *keyCache
 }
 
 func New(c Config) (*Handler, error) {
@@ -67,7 +68,7 @@ func New(c Config) (*Handler, error) {
 	if c.AdminKeyFile == "" || c.CAFile == "" {
 		return nil, errors.New("admin key and CA file paths are required")
 	}
-	h := &Handler{upstream: upstream, origin: primary, origins: origins, adminFile: c.AdminKeyFile, caFile: c.CAFile}
+	h := &Handler{upstream: upstream, origin: primary, origins: origins, adminFile: c.AdminKeyFile, caFile: c.CAFile, keys: newKeyCache()}
 	if _, err := h.adminKey(); err != nil {
 		return nil, err
 	}
@@ -88,11 +89,18 @@ func New(c Config) (*Handler, error) {
 		fail(w, http.StatusBadGateway, "upstream unavailable")
 	}, ModifyResponse: func(r *http.Response) error {
 		r.Header.Del("Set-Cookie")
+		entry, machine := r.Request.Context().Value(machineKeyContextKey{}).(*verifiedKey)
+		if machine && r.StatusCode == http.StatusUnauthorized {
+			h.keys.response(entry, r.StatusCode)
+		}
 		if loc := r.Header.Get("Location"); loc != "" {
 			u, e := url.Parse(loc)
 			if e != nil || u.IsAbs() || u.Host != "" || strings.HasPrefix(loc, "//") {
 				return errors.New("upstream redirect rejected")
 			}
+		}
+		if machine && r.StatusCode != http.StatusUnauthorized {
+			h.keys.response(entry, r.StatusCode)
 		}
 		return injectSessionMenu(r)
 	}}
@@ -263,25 +271,12 @@ func (h *Handler) machine(w http.ResponseWriter, r *http.Request) {
 		fail(w, 403, "route requires browser administration")
 		return
 	}
-	// Validate the deployment on every machine request so a restarted upstream
-	// with authentication disabled never silently opens inference to the LAN.
-	probeURL := *h.upstream
-	probeURL.Path = "/v1/models"
-	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
-	defer cancel()
-	probe, _ := http.NewRequestWithContext(ctx, "GET", probeURL.String(), nil)
-	probe.Header.Set("User-Agent", "LemonGate upstream-auth-check")
-	resp, err := h.client.Do(probe)
-	if err != nil {
-		fail(w, 503, "cannot verify upstream authentication")
+	entry, status, message := h.verifyMachineKey(r.Context(), strings.TrimPrefix(auth[0], "Bearer "))
+	if status != 0 {
+		fail(w, status, message)
 		return
 	}
-	resp.Body.Close()
-	if resp.StatusCode != 401 {
-		fail(w, 503, "upstream must require a native API key")
-		return
-	}
-	out := r.Clone(r.Context())
+	out := r.Clone(context.WithValue(r.Context(), machineKeyContextKey{}, entry))
 	out.URL = cloneURL(r.URL)
 	cleanProtocols(out.Header)
 	h.proxy.ServeHTTP(w, out)
