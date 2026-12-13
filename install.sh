@@ -293,22 +293,43 @@ backup_installation() {
     if [[ -f $unit_file ]]; then cp -p "$unit_file" "$backup/lemongate.service"; fi
     if "$existing"; then
         if [[ $method == podman ]]; then
-            gateway_podman inspect lemongate >"$backup/container.json"
-            jq -er '.[0].Image' "$backup/container.json" >"$backup/previous-image.txt"
-            jq -r '.[0] | .ImageName // .Config.Image // .Image' "$backup/container.json" >"$backup/previous-image-reference.txt"
+            container_missing=false
+            if gateway_podman container exists lemongate; then
+                gateway_podman inspect lemongate >"$backup/container.json"
+                old_running=$(jq -r '.[0].State.Running' "$backup/container.json")
+            else
+                local code=$?
+                [[ $code == 1 ]] || fail 'Cannot inspect the gateway container; check rootless Podman.'
+                container_missing=true old_running=false
+                if [[ -f $config_home/container.json ]]; then
+                    cp "$config_home/container.json" "$backup/container.json"
+                else
+                    # Recover only the known default; never invent custom mounts.
+                    jq -n '[{HostConfig:{NetworkMode:"host"},Config:{Cmd:["run"]},State:{Running:false},Mounts:[{Type:"volume",Name:"lemongate-state",Destination:"/state",RW:true}]}]' >"$backup/container.json"
+                fi
+                printf 'Gateway container is missing; recover its saved state without reinitialising.\n'
+            fi
+            jq -r '.[0].Image // empty' "$backup/container.json" >"$backup/previous-image.txt"
+            jq -r '.[0] | .ImageName // .Config.Image // .Image // empty' "$backup/container.json" >"$backup/previous-image-reference.txt"
             jq -e '.[0].HostConfig.NetworkMode == "host" and .[0].Config.Cmd == ["run"]' "$backup/container.json" >/dev/null || fail 'Custom container network/command; use the manual upgrade guide.'
             state_mount=$(jq -er '.[0].Mounts | map(select(.Destination == "/state")) | if length == 1 then .[0] else error("state mount missing/ambiguous") end' "$backup/container.json")
-            gateway_podman cp lemongate:/state/config.json - | tar -xO >"$work/gateway-config.json"
-            jq -e '.tls == "internal"' "$work/gateway-config.json" >/dev/null || fail 'Custom TLS deployment: use the manual guide to preserve its certificate workflow.'
-            old_running=$(jq -r '.[0].State.Running' "$backup/container.json")
             if [[ -f $unit_file ]]; then gateway_systemctl stop lemongate.service; fi
             gateway_stopped=true
             gateway_podman stop --ignore lemongate >/dev/null
             if [[ $(jq -r .Type <<<"$state_mount") == volume ]]; then
+                gateway_podman volume exists "$(jq -er .Name <<<"$state_mount")" || fail 'Saved state volume is missing or unavailable. Restore its private backup; setup will not reset credentials or CA.'
                 gateway_podman volume export "$(jq -er .Name <<<"$state_mount")" >"$backup/state.tar"
             elif [[ $(jq -r .Type <<<"$state_mount") == bind ]]; then
                 as_account lemongate "$gateway_home" podman unshare tar -C "$(jq -er .Source <<<"$state_mount")" -cpf - . >"$backup/state.tar"
             else fail 'Unsupported state mount type; use the manual guide.'; fi
+            local config_member
+            config_member=$(tar -tf "$backup/state.tar" | awk '$0 == "config.json" || $0 == "./config.json" {print}')
+            [[ -n $config_member && $config_member != *$'\n'* ]] || fail 'Saved state must contain exactly one config.json. Restore its private backup; setup will not reset credentials or CA.'
+            tar -xOf "$backup/state.tar" "$config_member" >"$work/gateway-config.json"
+            jq -e '.tls == "internal"' "$work/gateway-config.json" >/dev/null || fail 'Custom TLS deployment: use the manual guide to preserve its certificate workflow.'
+            if "$container_missing" && [[ ! -f $config_home/container.json ]]; then
+                jq -e '(.admin_key_file | startswith("/state/credentials/")) and ((.password_file // "") == "") and .federation == null' "$work/gateway-config.json" >/dev/null || fail 'No saved container layout for external credentials/provider mounts. Restore the original mounts using the manual guide.'
+            fi
         else
             jq -e '.tls == "internal"' "$base/state/config.json" >/dev/null || fail 'Custom TLS deployment: use the manual upgrade guide.'
             readlink -f "$bundle_link" >"$backup/previous-bundle.txt"
@@ -360,7 +381,6 @@ read_origins() {
     if [[ $method == podman ]]; then
         if "$existing"; then
             # Read saved origins without starting the stopped container.
-            gateway_podman cp lemongate:/state/config.json - | tar -xO >"$work/gateway-config.json"
             origins=$(jq -er '[.origin] + (.aliases // []) | join(",")' "$work/gateway-config.json")
         else
             origins=$(gateway_podman run --rm --network host -v lemongate-state:/state "$image" origins)
@@ -433,7 +453,11 @@ unit_quote() {
 }
 
 prepare_container_replacement() {
-    gateway_podman inspect lemongate >"$work/replacement.json"
+    if [[ ${container_missing:-false} == true ]]; then
+        cp "$backup/container.json" "$work/replacement.json"
+    else
+        gateway_podman inspect lemongate >"$work/replacement.json"
+    fi
     jq -e '.[0] |
         .HostConfig.NetworkMode == "host" and .Config.Cmd == ["run"] and
         ((.Config.User // "") | . == "" or . == "0" or . == "0:0") and
@@ -470,8 +494,10 @@ start_gateway() {
             prepare_container_replacement
             local candidate
             candidate="lemongate-previous-$(date -u +%Y%m%dT%H%M%SZ)-$$"
-            gateway_podman rename lemongate "$candidate"
-            old_container=$candidate
+            if [[ ${container_missing:-false} != true ]]; then
+                gateway_podman rename lemongate "$candidate"
+                old_container=$candidate
+            fi
             gateway_podman "${create_args[@]}" "$image" run >/dev/null
         fi
         [[ $(gateway_podman inspect --format '{{.HostConfig.NetworkMode}}' lemongate) == host ]] || fail 'Replacement container must use host networking; refusing to start it.'
@@ -796,7 +822,7 @@ postinstall_cleanup() {
     while IFS= read -r container; do
         [[ -n $container ]] || continue
         # No force: a container started by another process is retained.
-        gateway_podman rm "$container" >/dev/null || printf 'Retained gateway snapshot still in use: %s\n' "$container" >&2
+        gateway_podman rm --ignore "$container" >/dev/null || printf 'Retained gateway snapshot still in use: %s\n' "$container" >&2
     done < <(gateway_podman ps -a --filter status=exited --filter 'name=^lemongate-previous-' --format '{{.ID}}')
     while IFS= read -r candidate; do
         [[ -n $candidate && ${candidate#sha256:} != "$current" ]] || continue
@@ -807,6 +833,10 @@ postinstall_cleanup() {
 
 finish_install() {
     mkdir -p "$config_home"
+    if [[ $method == podman ]]; then
+        gateway_podman inspect lemongate >"$config_home/container.json.new"
+        mv "$config_home/container.json.new" "$config_home/container.json"
+    fi
     printf '%s\n' "$version" >"$config_home/version.new"
     printf '%s\n' "$method" >"$config_home/install-method.new"
     mv "$config_home/version.new" "$config_home/version"
@@ -851,7 +881,11 @@ on_exit() {
                     gateway_podman rm --force --ignore lemongate >/dev/null || true
                     gateway_podman rename "$old_container" lemongate || true
                 fi
-                if [[ ${old_running:-false} == true ]]; then gateway_podman start lemongate >/dev/null || true; fi
+                if [[ ${old_running:-false} == true ]]; then
+                    if [[ -f $unit_file ]]; then
+                        gateway_systemctl start lemongate.service || true
+                    else gateway_podman start lemongate >/dev/null || true; fi
+                fi
             else
                 if [[ ${old_running:-false} == true ]]; then gateway_systemctl start lemongate.service || true; fi
             fi

@@ -8,6 +8,12 @@ For guided upgrades, rerun the [README quickstart](../README.md#quick-start-or-u
 
 The commands below are the **manual Podman process** for a service-account installation. Allow a short interruption. Keep existing state and external mount paths.
 
+## Missing or stopped containers
+
+Rerun the guided installer. Stopped containers and missing previous snapshots are supported. If the active container was removed, the installer reconstructs it from its saved layout and retained state. Without saved layout metadata, it can recover the default `lemongate-state` volume with state-managed credentials. Credentials, users and CA are kept; the installer does not run `init` during recovery.
+
+Removing a container normally leaves its named volume intact. If the volume or configuration is also missing, restore a private backup. Custom mounts need their saved layout or manual restoration; setup stops rather than guessing them or silently creating a new identity.
+
 ## Guided installer recovery
 
 On failure, the installer prints its private backup directory. If the new runtime could have changed state, it disables the new service and keeps the old container/bundle and snapshot for recovery. Do not restart an older version against unverified changed state.

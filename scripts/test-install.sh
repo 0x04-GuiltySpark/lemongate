@@ -68,7 +68,7 @@ fixture() {
     backup='' old_container='' stage=''
     mock_podman=true mock_package=true mock_unit=true mock_ready=true mock_bad_checksum=false mock_create_fail=false
     mock_manager_running=true mock_account_exists=true mock_export_failure=false
-    mock_network=host
+    mock_network=host mock_container_missing=false mock_volume_available=true
     setup=''
     as_account() {
         local account=$1 account_home=$2
@@ -244,7 +244,7 @@ podman() {
             case ${1:-} in
             export) tar -cpf - -C "$mock_state" . ;;
             import) tar -xpf - -C "$mock_state" ;;
-            exists) return 1 ;;
+            exists) "$mock_volume_available" ;;
             esac
         fi
         ;;
@@ -261,6 +261,7 @@ podman() {
         esac
         ;;
     inspect)
+        "$mock_container_missing" && return 125
         if [[ ${1:-} == --format ]]; then
             printf '%s\n' "$mock_network"
         else cat "$fixture_root/inspect.json"; fi
@@ -285,7 +286,7 @@ podman() {
         "$mock_create_fail" && return 42
         [[ " $* " == *' --network host '* ]] || return 94
         printf '%s\n' "$@" >"$fixture_root/create-args"
-        mock_network=host
+        mock_network=host mock_container_missing=false
         local mounts='[]' value source destination mode
         local -a args=("$@")
         for ((i = 0; i < ${#args[@]}; i++)); do
@@ -768,7 +769,7 @@ case_scoped_image_cleanup() (
             [[ $* == *'label=org.opencontainers.image.source=https://github.com/0x04-GuiltySpark/lemongate'* ]]
             printf 'sha256:current\nsha256:unused\nsha256:busy\n'
             ;;
-        rm) [[ $2 == stopped-snapshot ]] ;;
+        rm) [[ ${!#} == stopped-snapshot ]] ;;
         image) [[ $* == 'image rm sha256:unused' ]] ;;
         esac
     }
@@ -784,3 +785,87 @@ case_monitoring_prompts
 case_monitoring_reinstall
 case_monitoring_recovery
 case_scoped_image_cleanup
+
+case_removed_active_container() (
+    fixture
+    method=podman
+    stage_release
+    backup_installation
+    initialise_state
+    read_origins
+    start_gateway
+    finish_install
+    jq '.admin_key_file="/state/credentials/admin"' "$mock_state/config.json" >"$work/container-config"
+    mv "$work/container-config" "$mock_state/config.json"
+    cp "$mock_state/config.json" "$fixture_root/identity-before"
+    printf 'fixture-private-ca' >"$mock_state/ca-key"
+    # Retained state from an installation that predates saved container layouts.
+    rm -f "$config_home/container.json" "$fixture_root/mock-containers/lemongate"
+    mock_container_missing=true existing=true
+    : >"$events"
+    backup_installation
+    read_origins
+    start_gateway
+    finish_install
+    cmp "$mock_state/config.json" "$fixture_root/identity-before"
+    [[ $(cat "$mock_state/ca-key") == fixture-private-ca ]]
+    [[ -f $fixture_root/mock-containers/lemongate && -z $old_container ]]
+    if grep -q ' rename lemongate \| init \|stop lemond' "$events"; then exit 1; fi
+    tar -tf "$backup/state.tar" | grep -q config.json
+    printf 'PASS removed gateway is recreated from retained state without resetting identity/CA\n'
+    # Retained layout also recovers non-default volumes and read-only secrets.
+    jq '.[0].Mounts[0].Name="custom-state" | .[0].Mounts += [{Destination:"/secrets",Type:"bind",Source:"/fixture/secrets",Mode:"Z",Options:["rbind"],RW:false}]' "$fixture_root/inspect.json" >"$work/custom-layout"
+    mv "$work/custom-layout" "$fixture_root/inspect.json"
+    finish_install
+    rm "$fixture_root/mock-containers/lemongate"
+    mock_container_missing=true
+    backup_installation
+    read_origins
+    start_gateway
+    finish_install
+    grep -qx 'custom-state:/state' "$fixture_root/create-args"
+    grep -qx '/fixture/secrets:/secrets:Z,rbind,ro' "$fixture_root/create-args"
+    cmp "$mock_state/config.json" "$fixture_root/identity-before"
+    printf 'PASS saved layout restores custom state/secret mounts after container deletion\n'
+    # A stopped active container and deleted previous snapshot remain upgradeable.
+    jq '.[0].State.Running=false' "$fixture_root/inspect.json" >"$work/stopped-layout"
+    mv "$work/stopped-layout" "$fixture_root/inspect.json"
+    backup_installation
+    [[ $old_running == false ]]
+    read_origins
+    start_gateway
+    finish_install
+    rm "$fixture_root/mock-containers/$old_container"
+    backup_installation
+    read_origins
+    start_gateway
+    finish_install
+    cmp "$mock_state/config.json" "$fixture_root/identity-before"
+    printf 'PASS stopped gateway and absent previous snapshots tolerate repeat upgrades\n'
+)
+case_removed_active_container
+
+case_missing_saved_state() (
+    fixture
+    method=podman
+    stage_release
+    backup_installation
+    initialise_state
+    read_origins
+    start_gateway
+    finish_install
+    cp "$mock_state/config.json" "$fixture_root/identity-before"
+    rm "$fixture_root/mock-containers/lemongate"
+    mock_container_missing=true mock_volume_available=false existing=true
+    : >"$events"
+    if (backup_installation) >"$work/missing-volume" 2>&1; then exit 1; fi
+    grep -q 'Saved state volume is missing' "$work/missing-volume"
+    cmp "$mock_state/config.json" "$fixture_root/identity-before"
+    mock_volume_available=true
+    rm "$mock_state/config.json"
+    if (backup_installation) >"$work/missing-config" 2>&1; then exit 1; fi
+    grep -q 'exactly one config.json' "$work/missing-config"
+    if grep -q ' init \|volume create\|stop lemond' "$events"; then exit 1; fi
+    printf 'PASS missing state/config fails clearly without creating credentials or CA\n'
+)
+case_missing_saved_state
