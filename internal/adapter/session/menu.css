@@ -123,6 +123,7 @@ hr { margin: 6px; border: 0; border-top: 1px solid #625e4b; }
 .api-console input, .api-console textarea { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 13px; }
 .api-console textarea { resize: vertical; min-height: 140px; max-height: 50dvh; line-height: 1.6; tab-size: 2; }
 .api-console textarea[readonly] { color: var(--console-muted); min-height: 74px; height: 74px; }
+.console-help a { color: var(--console-accent); text-underline-offset: 2px; }
 .console-help { margin: -4px 0 0; color: var(--console-muted); font-size: 12px; font-weight: 400; }
 .api-console button, .console-download {
   position: static; display: inline-flex; justify-content: center; align-items: center; gap: 8px;

@@ -3,6 +3,11 @@ const consoles = new WeakMap();
 
 export const presets = [
   { label: 'List models', method: 'GET', path: '/v1/models', body: null },
+  { label: 'List model aliases', method: 'GET', path: '/internal/aliases', body: null },
+  { label: 'Create or update model alias', method: 'POST', path: '/internal/aliases', body: { alias: 'ALIAS_NAME', target: 'MODEL_NAME' } },
+  { label: 'Remove model alias', method: 'DELETE', path: '/internal/aliases/ALIAS_NAME', body: null },
+  { label: 'Alias request schema', method: 'GET', path: '/internal/routes?id=internal.aliases_create', body: null },
+  { label: 'API routes and schemas', method: 'GET', path: '/internal/routes', body: null },
   { label: 'Generate speech', method: 'POST', path: '/v1/audio/speech', body: { model: 'kokoro-v1', voice: 'bm_george', input: 'Hello from LemonGate.', response_format: 'wav' } },
   { label: 'Read model options', method: 'GET', path: '/v1/models/MODEL_NAME/options', body: null },
   { label: 'Save model options', method: 'POST', path: '/v1/models/MODEL_NAME/options', body: { auto_evict: false } },
@@ -98,8 +103,9 @@ function createConsole(root, returnFocus) {
           <label>Endpoint<input name="endpoint" spellcheck="false" autocomplete="off" required aria-describedby="endpoint-help" value="/v1/models"></label>
         </div>
         <p id="endpoint-help" class="console-help">Same server only. No API key needed. Requests run with your browser’s administrator access.</p>
+        <p class="console-help">Choose a schema preset for field details, or open the <a href="https://lemonade-server.ai/docs/api/internal/" target="_blank" rel="noopener noreferrer">API reference (new tab)</a>.</p>
         <label>JSON body<textarea name="body" rows="7" spellcheck="false" autocomplete="off" aria-describedby="body-help"></textarea></label>
-        <p id="body-help" class="console-help">Choose a preset, then replace MODEL_NAME or edit the JSON. GET and HEAD send no body.</p>
+        <p id="body-help" class="console-help">Replace MODEL_NAME and ALIAS_NAME before sending. GET and HEAD send no body.</p>
       </fieldset>
       <div class="console-actions"><button type="submit" class="console-send">Send request</button><button type="button" class="console-cancel" disabled>Cancel</button></div>
     </form>

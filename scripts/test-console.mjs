@@ -2,8 +2,29 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 const source = await readFile(new URL('../internal/adapter/session/console.js', import.meta.url), 'utf8');
-const { requestSpec, destructiveRequest, readResponse } = await import(`data:text/javascript;base64,${Buffer.from(source).toString('base64')}`);
+const { presets, requestSpec, destructiveRequest, readResponse } = await import(`data:text/javascript;base64,${Buffer.from(source).toString('base64')}`);
 const origin = 'https://gateway.test:8443';
+// Presets must reach the native alias/schema contracts without adding credentials.
+const aliasPresets = presets.filter(item => item.path.startsWith('/internal/aliases'));
+assert.deepEqual(aliasPresets.map(item => [item.method, item.path]), [
+  ['GET', '/internal/aliases'], ['POST', '/internal/aliases'], ['DELETE', '/internal/aliases/ALIAS_NAME'],
+]);
+for (const preset of aliasPresets) {
+  const request = requestSpec(origin, preset.method, preset.path, preset.body ? JSON.stringify(preset.body) : '');
+  if (preset.method === 'POST') {
+    assert.deepEqual(JSON.parse(request.body), { alias: 'ALIAS_NAME', target: 'MODEL_NAME' });
+  } else assert.equal(request.body, undefined);
+  assert.equal(destructiveRequest(request.method, request.path), preset.method === 'DELETE');
+}
+const schemas = presets.filter(item => item.path.startsWith('/internal/routes'));
+assert.equal(schemas.length, 2);
+assert(schemas.some(item => item.path === '/internal/routes'));
+assert(schemas.some(item => item.path === '/internal/routes?id=internal.aliases_create'));
+for (const preset of schemas) {
+  const request = requestSpec(origin, preset.method, preset.path, '');
+  assert.equal(request.method, 'GET');
+  assert.equal(request.body, undefined);
+}
 for (const path of ['https://evil.test/v1/models', '//evil.test/v1/models', '/auth/logout', '/_lemongate/ca.crt', '/v1/../auth/logout', '/v1/%2e%2e/auth/logout', '/v1/%252e%252e/auth/logout', '/v1/foo%0d%0abar', '/v1/%2F%2Fevil', '/v1/\\evil', '/v1/models#fragment', '/v1/models?api_key=secret', '/v1/models?token=secret']) {
   assert.throws(() => requestSpec(origin, 'POST', path, '{}'), undefined, path);
 }
@@ -35,4 +56,4 @@ await assert.rejects(readResponse(new Response('data: {}', { headers: { 'Content
 const stopped = new AbortController();
 stopped.abort();
 await assert.rejects(readResponse(new Response('body'), stopped.signal), { name: 'AbortError' });
-console.log('PASS console URL/method/body guards, destructive confirmation classification, JSON/audio handling, byte limits, streaming rejection and cancellation');
+console.log('PASS alias/schema presets, console URL/method/body guards, destructive confirmation classification, JSON/audio handling, byte limits, streaming rejection and cancellation');

@@ -178,6 +178,8 @@ Then follow the [normal installation commands](install.md). The archive contains
 
 Open the green corner leaf → **API Console**. The horizontal rule separates it from logout. Choose a preset, edit the native API path/JSON and select **Send request**. Speech responses include playback and download; JSON and native errors appear with their HTTP status.
 
+Alias presets list, create/update and remove stable model names. Replace `ALIAS_NAME` and `MODEL_NAME` before sending. **Alias request schema** shows the native alias parameters/examples; **API routes and schemas** displays the running server’s full route catalogue as JSON. The console also links to Lemonade’s written API reference.
+
 Requests use your browser’s **administrator session**; no API key is needed, and the server-held admin key is not sent to JavaScript. External destinations and login routes are unavailable. Destructive operations ask for confirmation. **Cancel** stops waiting; it does not undo an action the server already completed. Drafts stay in the current page only; responses and audio are cleared on close.
 
 The console supports buffered responses: 1 MiB request JSON, 2 MiB text responses and 32 MiB audio/binary responses. Streaming is not supported yet. For Kokoro, use **Generate speech** and put `voice` in the speech request; the console does not change which persistent model options Lemonade accepts.
