@@ -16,6 +16,9 @@ var sessionScript []byte
 //go:embed session/console.js
 var consoleScript []byte
 
+//go:embed session/connect.js
+var connectionScript []byte
+
 //go:embed session/menu.css
 var sessionStyles []byte
 
@@ -47,6 +50,8 @@ func serveSessionAsset(w http.ResponseWriter, r *http.Request) {
 		data, contentType = sessionStyles, "text/css; charset=utf-8"
 	} else if r.URL.Path == "/_lemongate/console.js" {
 		data = consoleScript
+	} else if r.URL.Path == "/_lemongate/connect.js" {
+		data = connectionScript
 	}
 	w.Header().Set("Content-Type", contentType)
 	w.Header().Set("X-Content-Type-Options", "nosniff")

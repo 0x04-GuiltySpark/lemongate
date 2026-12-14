@@ -186,3 +186,26 @@ hr { margin: 6px; border: 0; border-top: 1px solid #625e4b; }
 @media (forced-colors: active) {
   .api-console, .api-console input, .api-console textarea, .api-console select, .api-console button, .console-download { border-color: CanvasText; }
 }
+
+.connection-guide { width: min(1200px, calc(100vw - 32px)); }
+.connection-workspace { display: grid; grid-template-columns: minmax(0, .85fr) minmax(0, 1.15fr); gap: 28px; min-height: 0; }
+.connection-steps, .connection-client { overflow: auto; min-width: 0; padding: 3px 8px; }
+.connection-client { border-left: 1px solid var(--console-border); padding-left: 24px; }
+.connection-guide h3 { margin: 24px 0 12px; font-size: 17px; }
+.connection-guide h4 { margin: 20px 0 8px; }
+.connection-guide p { color: var(--console-muted); }
+.connection-guide a { color: var(--console-accent); text-underline-offset: 3px; }
+.connection-guide .connection-download { display: inline-flex; align-items: center; min-height: 44px; border: 1px solid var(--console-border); border-radius: 7px; padding: 8px 14px; font-weight: 600; }
+.connection-guide summary { cursor: pointer; min-height: 44px; padding: 10px 0; }
+.connection-guide label { margin: 16px 0; }
+.connection-guide pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+.connection-status { overflow-wrap: anywhere; font-family: ui-monospace, monospace; font-size: 12px; }
+.connection-flow { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; font-size: 12px; }
+.connection-flow span { padding: 8px; border: 1px solid var(--console-border); border-radius: 6px; }
+.connection-flow b { color: var(--console-accent); }
+.connection-copy { min-height: 44px; }
+@media (max-width: 800px) {
+  .connection-workspace { display: block; overflow: auto; }
+  .connection-steps, .connection-client { overflow: visible; }
+  .connection-client { border-left: 0; border-top: 1px solid var(--console-border); padding: 12px 8px; }
+}

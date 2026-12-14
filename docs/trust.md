@@ -2,36 +2,15 @@
 
 LemonGate creates HTTPS certificates using its own local certificate authority (CA). Trust the **public CA certificate** on your laptop so browsers and API clients can verify the server.
 
-## First laptop
+## Set up a harness from the menu
 
-From your **normal sudo-capable server account**, export the public certificate to your home directory. This command runs Podman as `lemongate`; it needs no shell helper:
+1. Sign in to LemonGate in your browser.
+2. Open the green corner leaf → **Connect a harness**.
+3. Download `lemongate-root.crt`, choose your harness and follow the generated instructions. [Five harness recipes](harnesses.md) are also available on this website.
 
-```bash
-sudo -H -u lemongate env \
-  XDG_RUNTIME_DIR="/run/user/$(id -u lemongate)" \
-  DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$(id -u lemongate)/bus" \
-  sh -c 'cd "$HOME" && exec podman exec lemongate /usr/local/bin/lemongate export-ca' \
-  > "$HOME/lemongate-root.crt"
-openssl x509 -in "$HOME/lemongate-root.crt" -noout -fingerprint -sha256
-```
+The download requires a browser login; an API key alone cannot access it. It contains only the public certificate, never the CA private key.
 
-For a binary installation, replace the export command with:
-
-```bash
-sudo -H -u lemongate /opt/lemongate/current/bin/lemongate export-ca \
-  --state /var/lib/lemongate/.local/share/lemongate/state > "$HOME/lemongate-root.crt"
-openssl x509 -in "$HOME/lemongate-root.crt" -noout -fingerprint -sha256
-```
-
-On the **laptop**, copy it using the same SSH account that exported it:
-
-```bash
-read -r -p 'SSH user@server: ' SSH_SERVER
-scp "${SSH_SERVER}:lemongate-root.crt" ./lemongate-root.crt
-openssl x509 -in ./lemongate-root.crt -noout -fingerprint -sha256
-```
-
-Compare the fingerprint with the server before trusting it. Share only this public certificate, never the private state directory.
+If the browser shows a certificate warning, verify the server’s identity through a trusted channel before entering credentials or installing its CA. [SSH export](troubleshooting.md#export-the-ca-over-ssh-fallback) is an optional fallback for this check or when you prefer the shell.
 
 ## System and browser trust
 
@@ -48,15 +27,15 @@ Some browsers and runtimes use separate trust stores. Check the browser **and** 
 
 ## Connect a harness
 
-Open `/_lemongate/connect` on your LemonGate HTTPS address for the API URL and CA fingerprint. Configure your client with:
+Use **Connect a harness** in the corner menu for the CA download, API URL, fingerprint and client instructions. Configure your client with:
 
 | Setting | Value |
 | --- | --- |
 | Base URL | `https://YOUR_SERVER:YOUR_PORT/v1` |
 | API key | `LEMONADE_API_KEY`, not the admin key or browser password. |
-| CA | The public certificate copied above. |
+| CA | The certificate downloaded from the browser. |
 
-For a client that accepts a CA file directly, keep it somewhere stable:
+Keep the downloaded file somewhere stable. From the folder where you saved `lemongate-root.crt`:
 
 ```bash
 mkdir -p "$HOME/.config/lemongate"

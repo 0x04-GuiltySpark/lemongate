@@ -30,11 +30,11 @@ Keep these credentials in your password manager:
 ## 3. Connect from your laptop
 
 1. [Allow the configured HTTPS port](troubleshooting.md#open-the-https-port) through the server’s LAN firewall.
-2. [Copy and trust the public CA](trust.md) over a trusted connection.
-3. Open one of the HTTPS addresses printed by setup and enter your browser password.
-4. Point your harness at `https://YOUR_SERVER:YOUR_PORT/v1`, using the regular API key and CA trust.
+2. Open an HTTPS address printed by setup and sign in with your browser password. If it shows a certificate warning, [verify the server first](trust.md#set-up-a-harness-from-the-menu).
+3. Open the green corner leaf → **Connect a harness** and download the CA certificate.
+4. Follow the dialog to [configure certificate trust and your harness](trust.md), using the regular API key.
 
-Hostname aliases need [LAN DNS or Avahi](networking.md); direct IP access needs neither. Open the green corner leaf for the API Console, logout and version/update information.
+Hostname aliases need [LAN DNS or Avahi](networking.md); direct IP access needs neither. Open the green corner leaf for Connect a harness, the API Console, logout and version/update information.
 
 ## Upgrade or reconfigure
 

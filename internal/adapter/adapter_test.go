@@ -5,8 +5,10 @@ import (
 	"context"
 	"crypto/rand"
 	"crypto/rsa"
+	"crypto/sha256"
 	"crypto/x509"
 	"crypto/x509/pkix"
+	"encoding/json"
 	"encoding/pem"
 	"fmt"
 	"io"
@@ -179,6 +181,37 @@ func TestPublicCAOnlyAndConnectPage(t *testing.T) {
 		t.Fatalf("private key accepted: %d", w.Code)
 	}
 }
+func TestConnectionMetadata(t *testing.T) {
+	h, d := setup(t, protected)
+	w := request(h, "GET", "/_lemongate/connection", "browser", "", "")
+	b, err := os.ReadFile(filepath.Join(d, "root.crt"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	block, _ := pem.Decode(b)
+	digest := sha256.Sum256(block.Bytes)
+	want := strings.ReplaceAll(fmt.Sprintf("% X", digest), " ", ":")
+	var metadata map[string]string
+	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &metadata) != nil || len(metadata) != 1 || metadata["fingerprint"] != want {
+		t.Fatalf("incorrect public metadata: %d %s", w.Code, w.Body.String())
+	}
+	if w.Header().Get("Cache-Control") != "no-store" {
+		t.Fatal("metadata may be cached")
+	}
+	if got := request(h, "POST", "/_lemongate/connection", "browser", "", h.origin); got.Code != 405 {
+		t.Fatal(got.Code)
+	}
+	if got := request(h, "GET", "/_lemongate/connection", "api", "Bearer "+native, ""); got.Code != 403 {
+		t.Fatal(got.Code)
+	}
+	if err := os.WriteFile(filepath.Join(d, "root.crt"), pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: []byte("private")}), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if got := request(h, "GET", "/_lemongate/connection", "browser", "", ""); got.Code != 503 {
+		t.Fatal(got.Code)
+	}
+}
+
 func TestHeaderAmbiguityAndRedirects(t *testing.T) {
 	h, _ := setup(t, func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Authorization") == "" {
