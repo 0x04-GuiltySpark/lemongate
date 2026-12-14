@@ -2,7 +2,7 @@
 set -euo pipefail
 
 # AuthCrunch v1.7.0; official release SHA-256 values, not a moving tag.
-version=${1:?Usage: release-build.sh VERSION}
+version=${1:-$(bash "$(dirname -- "${BASH_SOURCE[0]}")/check-version.sh" "$(dirname -- "${BASH_SOURCE[0]}")/../VERSION")}
 [[ "$version" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || {
     echo 'Expected a vMAJOR.MINOR.PATCH version' >&2
     exit 1
