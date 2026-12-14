@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 const source = await readFile(new URL('../internal/adapter/session/console.js', import.meta.url), 'utf8');
-const { presets, requestSpec, destructiveRequest, readResponse } = await import(`data:text/javascript;base64,${Buffer.from(source).toString('base64')}`);
+const { presets, requestSpec, destructiveRequest, readResponse, referenceRoutes, referencePaths, matchingReference } = await import(`data:text/javascript;base64,${Buffer.from(source).toString('base64')}`);
 const origin = 'https://gateway.test:8443';
 // Presets must reach the native alias/schema contracts without adding credentials.
 const aliasPresets = presets.filter(item => item.path.startsWith('/internal/aliases'));
@@ -38,6 +38,23 @@ assert.throws(() => requestSpec(origin, 'POST', '/v1/audio/speech', '{"stream_fo
 assert.throws(() => requestSpec(origin, 'POST', '/internal/pin', JSON.stringify({ value: 'a'.repeat(1024 * 1024) })));
 assert.equal(destructiveRequest('POST', '/internal/pin'), false);
 for (const [method, path] of [['DELETE', '/v1/models/x'], ['POST', '/internal/shutdown'], ['POST', '/v1/unload'], ['POST', '/v1/delete'], ['POST', '/internal/cleanup-cache']]) assert.equal(destructiveRequest(method, path), true);
+// Runtime metadata cannot change requests, bypass path validation or inject patterns.
+const routes = referenceRoutes([
+  { id: 'internal.aliases_create', methods: ['POST'], paths: ['aliases'], prefixes: 'Internal' },
+  { id: 'lemonade.options', methods: ['GET'], paths: ['models/{model}/options'], prefixes: 'Quad' },
+  { id: 'metrics', methods: ['GET'], paths: ['/metrics'], prefixes: 'Root' },
+  { id: 'literal', methods: ['GET'], paths: ['models/a.b'], prefixes: 'Quad' },
+]);
+assert.equal(matchingReference(routes, 'POST', '/internal/aliases?unused=1').id, 'internal.aliases_create');
+assert.equal(matchingReference(routes, 'GET', '/api/v1/models/example/options').id, 'lemonade.options');
+assert.equal(matchingReference(routes, 'GET', '/v0/models/example/options').id, 'lemonade.options');
+assert.equal(matchingReference(routes, 'GET', '/metrics').id, 'metrics');
+assert.equal(matchingReference(routes, 'GET', '/v1/models/a.b').id, 'literal');
+for (const path of ['/v1/models/axb', '/v1/models//options', '/v1/models/example/options/extra']) assert.equal(matchingReference(routes, 'GET', path), undefined);
+assert.equal(matchingReference(routes, 'DELETE', '/internal/aliases'), undefined);
+assert.deepEqual(referencePaths(routes[0]), ['/internal/aliases']);
+for (const invalid of [{}, [null], [routes[0], routes[0]], [{ ...routes[0], methods: ['TRACE'] }], [{ ...routes[0], paths: ['x'.repeat(2049)] }], [{ ...routes[0], prefixes: 'https://evil.test' }], Array(1001).fill(routes[0])]) assert.throws(() => referenceRoutes(invalid));
+assert.deepEqual(referenceRoutes([]), []);
 const signal = new AbortController().signal;
 const json = await readResponse(new Response('{"error":{"message":"Unknown option"}}', { status: 400, headers: { 'Content-Type': 'application/json' } }), signal);
 assert.equal(json.text, '{\n  "error": {\n    "message": "Unknown option"\n  }\n}');
@@ -56,4 +73,4 @@ await assert.rejects(readResponse(new Response('data: {}', { headers: { 'Content
 const stopped = new AbortController();
 stopped.abort();
 await assert.rejects(readResponse(new Response('body'), stopped.signal), { name: 'AbortError' });
-console.log('PASS alias/schema presets, console URL/method/body guards, destructive confirmation classification, JSON/audio handling, byte limits, streaming rejection and cancellation');
+console.log('PASS reference catalogue/matching, alias/schema presets, console URL/method/body guards, destructive confirmation classification, JSON/audio handling, byte limits, streaming rejection and cancellation');

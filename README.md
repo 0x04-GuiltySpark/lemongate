@@ -7,7 +7,7 @@ Manage Lemonade through a browser login and connect harnesses using Lemonade’s
 - Hostname and direct IP access, with configurable ports.
 - One container; Lemonade stays on loopback.
 - Automatic certificate renewal and reusable client trust.
-- A leaf-menu [API Console](docs/usage.md#api-console) for JSON requests and speech playback without curl.
+- A built-in [API Console](docs/usage.md#api-console) with a live endpoint reference, model aliases and speech playback without curl.
 
 ## Quick start or upgrade
 
@@ -23,6 +23,10 @@ The [installer](install.sh) requires sudo/root, creates a dedicated `lemongate` 
 Requires native Linux with systemd and sudo/root access. Gateway services run as `lemongate`, independently of your login. Existing `lemongate` Podman containers and installer-managed binary services are detected; custom service units use the manual guides below. Allow the HTTPS port through your LAN firewall and [trust the CA](docs/trust.md) on your laptop.
 
 To change passwords or addresses, use [reconfiguration](docs/install.md#reconfigure); rerunning the installer keeps those settings.
+
+## API Console
+
+Open the green leaf menu → **API Console** to use native API features not yet exposed in Lemonade’s Web UI, including model aliases. Send requests, inspect JSON/audio responses and browse endpoint descriptions, parameters, examples and schemas alongside the editor. [Console guide](docs/usage.md#api-console).
 
 ## Screenshots
 

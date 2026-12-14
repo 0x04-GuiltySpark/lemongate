@@ -178,7 +178,7 @@ Then follow the [normal installation commands](install.md). The archive contains
 
 Open the green corner leaf → **API Console**. The horizontal rule separates it from logout. Choose a preset, edit the native API path/JSON and select **Send request**. Speech responses include playback and download; JSON and native errors appear with their HTTP status.
 
-Alias presets list, create/update and remove stable model names. Replace `ALIAS_NAME` and `MODEL_NAME` before sending. **Alias request schema** shows the native alias parameters/examples; **API routes and schemas** displays the running server’s full route catalogue as JSON. The console also links to Lemonade’s written API reference.
+Alias presets list, create/update and remove stable model names. Replace `ALIAS_NAME` and `MODEL_NAME` before sending. **Alias request schema** shows the native alias parameters/examples; **API routes and schemas** displays the running server’s full route catalogue as JSON. The console also links to Lemonade’s written API reference. On wide screens, the quick-reference pane sits beside the request editor; on smaller screens it appears below. It follows the current method/path, or you can search and browse endpoints independently. **Refresh** reloads the running server’s catalogue; reference errors do not disable requests.
 
 Requests use your browser’s **administrator session**; no API key is needed, and the server-held admin key is not sent to JavaScript. External destinations and login routes are unavailable. Destructive operations ask for confirmation. **Cancel** stops waiting; it does not undo an action the server already completed. Drafts stay in the current page only; responses and audio are cleared on close.
 
