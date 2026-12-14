@@ -7,6 +7,7 @@ A reverse proxy that adds **HTTPS and a browser password login** to [Lemonade Se
 - HTTPS for hostnames and IP addresses, with a configurable port and automatic certificate renewal.
 - Password-only browser login; API clients keep using Lemonade’s regular key.
 - API Console with a live endpoint reference for calls not yet covered by the Web UI.
+- A guided [Connect a harness](docs/harnesses.md) dialog with CA download and client settings.
 - Optional Prometheus metrics forwarding. Lemonade stays on loopback.
 
 ## Quick start or upgrade
@@ -20,7 +21,7 @@ curl -fsSL --proto '=https' --tlsv1.2 \
 
 Requires native Linux, systemd and sudo/root access. The installer creates a `lemongate` service account, configures Lemonade and enables startup at boot. It prefers rootless Podman and falls back to a binary bundle.
 
-**Rerun the same command to upgrade**, keeping your settings, credentials and CA. [Allow the HTTPS port](docs/troubleshooting.md#open-the-https-port) and [trust the CA](docs/trust.md) on your laptop.
+**Rerun the same command to upgrade**, keeping your settings, credentials and CA. [Allow the HTTPS port](docs/troubleshooting.md#open-the-https-port), then use the browser’s green corner leaf → **Connect a harness** to [download the CA and configure your client](docs/trust.md).
 
 To change passwords or addresses, use [reconfiguration](docs/install.md#reconfigure); rerunning the installer keeps those settings.
 
@@ -47,7 +48,7 @@ Follow [the installation guide](docs/install.md), in order:
 1. [Create the service account](docs/manual-account-setup.md), then choose two API keys and a separate browser password.
 2. Initialise and start LemonGate.
 3. Install native Lemonade with those keys and the generated origin settings.
-4. Trust the CA and connect your browser or harness.
+4. Sign in through your browser and open **Connect a harness** to download the CA and configure your client.
 
 Linux amd64 is supported by the container; [binary bundles](docs/binary.md#linux-binary-bundle) also include arm64. [Releases](https://github.com/Streaming-Tech/lemongate/releases) contain checksummed downloads.
 
@@ -72,13 +73,15 @@ Follow [upgrade and recovery](docs/upgrades.md) for backup, container replacemen
 
 Alternative installs: [binary bundle](docs/binary.md) · [Docker/Compose](docs/docker.md). Optional [OIDC login](docs/oidc.md).
 
+Release application changes by [bumping VERSION in a PR](docs/releases.md). Merging that PR to `master` runs the automated release workflow.
+
 ## Development
 
+See [CONTRIBUTING.md](CONTRIBUTING.md) for code standards, checks, commits and PR guidance.
+
 ```bash
-go test -race ./...
-go vet ./...
-node scripts/test-console.mjs
-scripts/release-build.sh "$(git describe --tags --abbrev=0)"
+npm --prefix website ci --ignore-scripts
+make check
 ```
 
 LemonGate’s Go components use the standard library. Releases include pinned AuthCrunch and its required [third-party licences and inventories](third_party/README.md); no model weights are bundled. LemonGate is MIT licensed.
