@@ -82,6 +82,11 @@
 
 hr { margin: 6px; border: 0; border-top: 1px solid #625e4b; }
 .menu-item:disabled { opacity: .65; cursor: wait; }
+.session-footer { padding: 4px 14px; max-width: 260px; color: #c8c4b3; font-size: 12px; line-height: 1.6; overflow-wrap: anywhere; }
+.session-footer span { display: block; }
+.session-footer a { display: flex; align-items: center; min-height: 44px; color: #ffe047; text-underline-offset: 3px; }
+.session-footer a[hidden] { display: none; }
+.session-footer a:focus-visible { outline: 2px solid #ffe047; outline-offset: 2px; border-radius: 2px; }
 .api-console {
   --console-bg: #1c1b15;
   --console-field: #13130f;

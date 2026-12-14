@@ -51,10 +51,50 @@
   logoutPath.setAttribute('d', 'M9 4H5a1 1 0 0 0-1 1v14a1 1 0 0 0 1 1h4 M14 8l4 4-4 4 M8 12h10');
   logoutIcon.append(logoutPath);
   logout.append(logoutIcon, document.createTextNode('Log out of LemonGate'));
-  panel.append(apiConsole, divider, logout);
+  const footer = document.createElement('footer');
+  footer.className = 'session-footer';
+  footer.setAttribute('aria-live', 'polite');
+  const version = document.createElement('span');
+  version.textContent = 'LemonGate';
+  const update = document.createElement('a');
+  update.hidden = true;
+  update.target = '_blank';
+  update.rel = 'noopener noreferrer';
+  footer.append(version, update);
+  panel.append(apiConsole, divider, logout, document.createElement('hr'), footer);
   shell.append(button, panel);
   root.append(style, shell);
   document.body.append(host);
+
+  const checkInterval = 3 * 60 * 60 * 1000;
+  let lastCheck = 0;
+  let checking = false;
+  const checkRelease = async () => {
+    if (checking || document.hidden || Date.now() - lastCheck < checkInterval) return;
+    checking = true;
+    lastCheck = Date.now();
+    try {
+      const response = await fetch('/_lemongate/version', {
+        credentials: 'same-origin', mode: 'same-origin', redirect: 'error', cache: 'no-store',
+        signal: AbortSignal.timeout(10000),
+      });
+      if (!response.ok) return;
+      const status = await response.json();
+      if (typeof status.version !== 'string' || status.version.length > 128) return;
+      version.textContent = `LemonGate ${status.version}`;
+      const available = status.update_available === true && typeof status.latest_version === 'string'
+        && /^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$/.test(status.latest_version);
+      if (available) {
+        update.textContent = `${status.latest_version} available · Upgrade ↗`;
+        update.href = `https://github.com/0x04-GuiltySpark/lemongate/releases/tag/${status.latest_version}`;
+      }
+      update.hidden = !available;
+    } catch { /* Release checks must not interrupt the portal. */ }
+    finally { checking = false; }
+  };
+  checkRelease();
+  setInterval(checkRelease, checkInterval);
+  document.addEventListener('visibilitychange', checkRelease);
 
   const isOpen = () => button.getAttribute('aria-expanded') === 'true';
   const show = (open) => {

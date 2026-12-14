@@ -26,6 +26,7 @@ import (
 )
 
 type Config struct {
+	Version      string
 	Upstream     string
 	Origin       string
 	Aliases      []string
@@ -42,6 +43,7 @@ type Handler struct {
 	client    *http.Client
 	proxy     *httputil.ReverseProxy
 	keys      *keyCache
+	releases  *releaseChecker
 }
 
 func New(c Config) (*Handler, error) {
@@ -72,6 +74,7 @@ func New(c Config) (*Handler, error) {
 	if _, err := h.adminKey(); err != nil {
 		return nil, err
 	}
+	h.releases = newReleaseChecker(c.Version)
 	transport := &http.Transport{Proxy: nil, DialContext: (&net.Dialer{Timeout: 5 * time.Second, KeepAlive: 30 * time.Second}).DialContext, ForceAttemptHTTP2: true, MaxIdleConns: 32, MaxIdleConnsPerHost: 16, IdleConnTimeout: 90 * time.Second, TLSHandshakeTimeout: 5 * time.Second, ResponseHeaderTimeout: 0, ExpectContinueTimeout: time.Second}
 	h.client = &http.Client{Transport: transport, Timeout: 5 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	h.proxy = &httputil.ReverseProxy{Transport: transport, Rewrite: func(p *httputil.ProxyRequest) {
@@ -193,6 +196,16 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	switch r.URL.Path {
+	case "/_lemongate/version":
+		if r.Method != http.MethodGet {
+			fail(w, http.StatusMethodNotAllowed, "method not allowed")
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("Cache-Control", "no-store")
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		json.NewEncoder(w).Encode(h.releases.status(r.Context()))
+		return
 	case "/_lemongate/session.js", "/_lemongate/session.css", "/_lemongate/console.js":
 		serveSessionAsset(w, r)
 		return
@@ -416,7 +429,10 @@ certutil -addstore Root .\lemongate-root.crt</pre><p></p></section><section><h2>
   '{{.Origin}}/v1/models'</pre><p>Inference and discovery are available to harnesses. Install, remove and configure models through your authenticated Lemonade browser session.</p></section><small>LemonGate protects the connection; Lemonade validates your API key.</small></html>`))
 
 // Close releases idle transport connections during shutdown.
-func (h *Handler) Close() { h.client.CloseIdleConnections() }
+func (h *Handler) Close() {
+	h.client.CloseIdleConnections()
+	h.releases.client.CloseIdleConnections()
+}
 
 // Validate reports whether the configured upstream rejects an anonymous client.
 func (h *Handler) Validate(ctx context.Context) error {
