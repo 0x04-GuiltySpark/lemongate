@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	app "github.com/0x04-GuiltySpark/lemongate/internal/runtime"
+	app "github.com/Streaming-Tech/lemongate/internal/runtime"
 )
 
 // The test executable acts as a first-party hash-helper fixture. Real bcrypt

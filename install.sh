@@ -2,8 +2,8 @@
 # Run with sudo bash (or as root). All prompts use the terminal, including curl | bash.
 set -euo pipefail
 
-REPOSITORY=0x04-GuiltySpark/lemongate
-IMAGE_NAME=ghcr.io/0x04-guiltyspark/lemongate
+REPOSITORY=Streaming-Tech/lemongate
+IMAGE_NAME=ghcr.io/streaming-tech/lemongate
 NATIVE_GUIDE=https://lemonade-server.ai/docs/guide/install/linux/
 
 emphasise() {
@@ -852,7 +852,7 @@ postinstall_cleanup() {
     while IFS= read -r candidate; do
         [[ -n $candidate && ${candidate#sha256:} != "$current" ]] || continue
         gateway_podman image rm "$candidate" >/dev/null 2>&1 || printf 'Retained LemonGate image still referenced: %s\n' "$candidate" >&2
-    done < <(gateway_podman images --no-trunc --filter 'label=org.opencontainers.image.source=https://github.com/0x04-GuiltySpark/lemongate' --format '{{.ID}}' | sort -u)
+    done < <(gateway_podman images --no-trunc --filter 'label=org.opencontainers.image.source=https://github.com/Streaming-Tech/lemongate' --format '{{.ID}}' | sort -u)
     old_container=''
 }
 
@@ -893,8 +893,8 @@ print_summary() {
     emphasise '1;36' "sudo -u lemongate env XDG_RUNTIME_DIR=/run/user/$(id -u lemongate) systemctl --user status lemongate"
     printf '\nBackup: %s\n' "$backup"
     message 'Connection help'
-    printf '  CA trust: https://github.com/%s/blob/main/docs/trust.md\n' "$REPOSITORY"
-    printf '  DNS and firewall: https://github.com/%s/blob/main/docs/troubleshooting.md\n' "$REPOSITORY"
+    printf '  CA trust: https://github.com/%s/blob/master/docs/trust.md\n' "$REPOSITORY"
+    printf '  DNS and firewall: https://github.com/%s/blob/master/docs/troubleshooting.md\n' "$REPOSITORY"
     printf '\nRerun this installer to upgrade or reinstall.\n'
 }
 

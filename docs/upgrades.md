@@ -1,94 +1,89 @@
 # Upgrade and recovery
 
-For server commands, first define `lg` from [service account setup](service-account.md#3-enable-startup-and-define-lg). It runs Podman and user services as `lemongate` using sudo.
+## Guided upgrade
 
-After successful readiness, guided Podman upgrades remove stopped installer snapshots and unused LemonGate images. State volumes and private backups remain. Repull the prior image reference saved in `previous-image-reference.txt` if you need to restore a guided snapshot; images used by other containers are retained.
+From your normal server account, rerun the installer:
 
-For guided upgrades, rerun the [README quickstart](../README.md#quick-start-or-upgrade) with sudo. It keeps the detected method, credentials and CA, takes a private stopped-state backup and reinstalls the latest release even when unchanged. Gateway commands always run as `lemongate`. Container upgrades explicitly recreate host networking and retain supported volume/bind mounts, read-only settings and SELinux labels; custom container options use the manual process.
+```bash
+curl -fsSL --proto '=https' --tlsv1.2 \
+  https://raw.githubusercontent.com/Streaming-Tech/lemongate/master/install.sh | sudo bash
+```
 
-The commands below are the **manual Podman process** for a service-account installation. Allow a short interruption. Keep existing state and external mount paths.
+It keeps your installation method, credentials, settings and CA, takes a private backup and restarts the service. State volumes are retained when old containers/images are removed.
 
-## Missing or stopped containers
+If an upgrade fails, use the backup path printed by the installer. Keep that backup and the failed state while investigating. Missing containers can be recreated by rerunning the installer if their saved state remains.
 
-Rerun the guided installer. Stopped containers and missing previous snapshots are supported. If the active container was removed, the installer reconstructs it from its saved layout and retained state. Without saved layout metadata, it can recover the default `lemongate-state` volume with state-managed credentials. Credentials, users and CA are kept; the installer does not run `init` during recovery.
+## Manual Podman upgrade
 
-Removing a container normally leaves its named volume intact. If the volume or configuration is also missing, restore a private backup. Custom mounts need their saved layout or manual restoration; setup stops rather than guessing them or silently creating a new identity.
+The steps below use the default `lemongate-state` volume. Keep your actual volume and any external secret mounts if they differ.
 
-## Guided installer recovery
+From your normal server account, open a terminal as `lemongate`. Skip this step if you are already in that account:
 
-On failure, the installer prints its private backup directory. If the new runtime could have changed state, it disables the new service and keeps the old container/bundle and snapshot for recovery. Do not restart an older version against unverified changed state.
+```bash
+sudo -H -u lemongate env \
+  XDG_RUNTIME_DIR="/run/user/$(id -u lemongate)" \
+  DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$(id -u lemongate)/bus" \
+  bash -c 'cd "$HOME" && exec bash'
+```
 
-For a failed first setup, `/etc/lemongate/install-pending` records the backup. Restore/finish [native configuration](linux-server.md), inspect the retained gateway state and remove that marker only when ready to retry. The installer does not delete existing credentials or reset the volume.
-
-For binary upgrade rollback, run `lg systemctl --user stop lemongate.service`, move the failed `state` directory aside, and restore `state.tar` to the **original state path** so absolute credential paths still work. Restore the `/opt/lemongate/current` symlink to the directory recorded in `previous-bundle.txt` and the backed-up user unit, then run `lg systemctl --user daemon-reload` and `lg systemctl --user enable --now lemongate`. Keep the failed state for diagnosis. Custom units and nonstandard native service paths use the manual process.
+Copy the commands below into that new terminal. Run `exit` when finished to return to your normal account.
 
 ## 1. Back up
-
-The example uses the named volume from [installation](install.md). Interactive setup keeps credentials in the state volume. If you use external secret files or an OIDC secret mount, [back them up separately](automation.md#back-up-external-secrets) and preserve those mounts. Backups contain passwords and CA private keys; keep them private and out of GitHub.
 
 ```bash
 umask 077
 BACKUP="$HOME/lemongate-backups/$(date -u +%Y%m%dT%H%M%SZ)"
 mkdir -p "$BACKUP" &&
-  lg podman inspect --format '{{.Image}}' lemongate > "$BACKUP/previous-image.txt" &&
-  lg systemctl --user stop lemongate &&
-  lg podman volume export lemongate-state > "$BACKUP/state.tar" &&
+  podman inspect --format '{{.Image}}' lemongate > "$BACKUP/previous-image.txt" &&
+  systemctl --user stop lemongate &&
+  podman volume export lemongate-state > "$BACKUP/state.tar" &&
   tar -tf "$BACKUP/state.tar" > /dev/null &&
-  lg systemctl --user start lemongate
+  systemctl --user start lemongate
+printf 'Backup: %s\n' "$BACKUP"
 ```
 
-Continue only if every command succeeded. The backup is taken with the service stopped; if an export/check fails, resolve it before replacement and use `lg systemctl --user start lemongate` to resume the unchanged service. Store the backup location privately. These [Podman volume exports](https://docs.podman.io/en/latest/markdown/podman-volume-export.1.html) include the complete state, rather than only its JSON configuration.
+Continue only if every command succeeded. If export fails, resolve it before upgrading; `systemctl --user start lemongate` resumes the unchanged service. [Back up external secrets separately](automation.md#back-up-external-secrets).
 
 ## 2. Replace the container
 
-Choose a tag from [Releases](https://github.com/0x04-GuiltySpark/lemongate/releases) and read its release notes. The example follows `latest`; choose an immutable tag from that page when you need a pinned deployment:
+Still in the same `lemongate` terminal:
 
 ```bash
-IMAGE=ghcr.io/0x04-guiltyspark/lemongate:latest
-lg podman pull "$IMAGE" &&
-  lg systemctl --user stop lemongate &&
-  lg podman rm lemongate &&
-  lg podman create --name lemongate --network host \
-    -v lemongate-state:/state \
-    "$IMAGE" run &&
-  lg systemctl --user start lemongate
-lg podman logs --tail 100 lemongate
+IMAGE=ghcr.io/streaming-tech/lemongate:latest
+podman pull "$IMAGE" &&
+  systemctl --user stop lemongate &&
+  podman rm lemongate &&
+  podman create --name lemongate --network host \
+    -v lemongate-state:/state "$IMAGE" run &&
+  systemctl --user start lemongate
+podman logs --tail 100 lemongate
 ```
 
-Keep the state volume and any external mount paths. Upgrades do not require `init`; interactive init is available when you deliberately want to change setup. The saved users and CA remain in place; normal certificate renewal keeps existing client trust.
+Use a tag from [Releases](https://github.com/Streaming-Tech/lemongate/releases) instead of `latest` to pin a version. Do not delete the state volume or run `init` for a normal upgrade.
 
 ## 3. Verify
 
-- Check container logs and browser login.
-- Make a valid harness request.
-- Confirm missing/wrong API keys are rejected.
-- Keep the backup and previous image until these pass.
-
-Native Lemonade is upgraded separately through its distro package. To change addresses or ports, follow [reconfiguration](usage.md#change-hostname-ip-or-port).
+Check browser login and a real API-client request before removing the backup. Existing CA trust should continue working. Upgrade native Lemonade separately through its package manager.
 
 ## Rollback
 
-For an upgrade whose release notes explicitly confirm backward-compatible state, stop and remove the new container, then repeat the replacement command above using the image ID recorded in `previous-image.txt`. Reuse the same volume and secrets.
+Use a previous image directly only when its release notes confirm state compatibility. Otherwise restore the backup into a **new volume**, keeping the failed state untouched.
 
-If state compatibility is uncertain, restore the pre-upgrade snapshot to a **new volume**, preserving the failed state for diagnosis. Stop the new container first. Set `BACKUP` to the directory created above, then:
+In a `lemongate` terminal, enter the backup directory printed earlier:
 
 ```bash
+read -r -p 'Backup directory: ' BACKUP
 OLD_IMAGE=$(cat "$BACKUP/previous-image.txt")
 RESTORE_VOLUME="lemongate-restored-$(date -u +%Y%m%dT%H%M%SZ)"
-lg systemctl --user stop lemongate &&
-  lg podman rm lemongate &&
-  lg podman volume create "$RESTORE_VOLUME" &&
-  lg podman volume import "$RESTORE_VOLUME" - < "$BACKUP/state.tar" &&
-  lg podman create --name lemongate --network host \
-    -v "$RESTORE_VOLUME:/state" \
-    "$OLD_IMAGE" run &&
-  lg systemctl --user start lemongate
+systemctl --user stop lemongate &&
+  podman rm lemongate &&
+  podman volume create "$RESTORE_VOLUME" &&
+  podman volume import "$RESTORE_VOLUME" - < "$BACKUP/state.tar" &&
+  podman create --name lemongate --network host \
+    -v "$RESTORE_VOLUME:/state" "$OLD_IMAGE" run &&
+  systemctl --user start lemongate
 ```
 
-After restoring:
+Use the restored volume in later backup/upgrade commands. Restore matching external secret files and mounts, and check keys changed since the backup. Importing over an existing volume merges files, so it is not a reliable rollback.
 
-- Use the restored volume in future upgrade/backup commands. Restore matching external secret files and their original mounts if the snapshot references them.
-- Keep the failed state untouched until recovery is verified.
-- Check credentials rotated since the snapshot against native Lemonade; the snapshot contains older users/session state.
-
-Always restore into a new volume: [Podman import merges files](https://docs.podman.io/en/latest/markdown/podman-volume-import.1.html), leaving incompatible new files if used over changed state.
+Binary installations: stop the service, preserve the failed state, restore the snapshot to its original path, restore the previous bundle's `/opt/lemongate/current` link and user unit, then reload/start the service. The installer backup records these paths.

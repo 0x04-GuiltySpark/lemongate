@@ -5,7 +5,7 @@ import (
 	"errors"
 	"time"
 
-	app "github.com/0x04-GuiltySpark/lemongate/internal/runtime"
+	app "github.com/Streaming-Tech/lemongate/internal/runtime"
 )
 
 func initManaged(state string, c app.Config, authcrunch string) error {

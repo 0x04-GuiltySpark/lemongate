@@ -1,72 +1,71 @@
-# Monitor Lemonade with vmagent
+# Forward metrics to Prometheus
 
-LemonGate exposes native Prometheus metrics at **`/metrics`**, authenticated with the regular `LEMONADE_API_KEY`. The administrator key stays on the server.
+LemonGate can set up **vmagent** to collect Lemonade's metrics and forward them to your monitoring server.
+
+## Grafana/Prometheus deployment
+
+The supplied configuration aligns with the node labels and remote-write setup in [Josh5's Grafana/Prometheus project](https://github.com/Josh5/grafana-docker-swarm). Use that deployment's remote-write endpoint, or another Prometheus-compatible receiver. See its [node metrics collection stack](https://github.com/Josh5/grafana-docker-swarm/blob/master/docker-swarm-templates/docker-compose.node-metrics-collection-stack.yml) for the matching example.
 
 ## Guided setup
 
-Run the [quick installer](../README.md#quick-start-or-upgrade) and answer **y** to metrics forwarding. Enter:
+Run the [installer](getting-started.md#2-run-the-guided-installer), answer **y** to metrics forwarding and enter:
 
 | Prompt | Value |
 | --- | --- |
-| `METRICS_REMOTE_WRITE_URL` | Your HTTPS Prometheus-compatible remote-write endpoint. |
-| `METRICS_REMOTE_WRITE_BASIC_AUTH_USER` | Optional username; Enter skips basic auth. |
-| `METRICS_REMOTE_WRITE_BASIC_AUTH_PASS` | Password, entered without echo. |
-| `NODE_CLUSTER` | Optional cluster label, default `default`. |
+| `METRICS_REMOTE_WRITE_URL` | Your receiver's HTTPS remote-write URL. |
+| `METRICS_REMOTE_WRITE_BASIC_AUTH_USER` | Receiver username, if required. |
+| `METRICS_REMOTE_WRITE_BASIC_AUTH_PASS` | Receiver password, if required. |
+| `NODE_CLUSTER` | A group label for this server; default `default`. |
 
-The local collector scrapes Lemonade directly over authenticated HTTP loopback, using the gateway’s configured upstream. Metrics forwarding to the remote receiver uses HTTPS. This avoids a proxy authentication probe and its native 401 log every ten seconds. Remote API calls through LemonGate verify new or expired key fingerprints; see [authentication checks](troubleshooting.md#repeated-model-list-401s-in-lemonade-logs).
+vmagent runs as `lemongate`, scrapes authenticated Lemonade over loopback and forwards over HTTPS. It requires Podman, even with a binary LemonGate installation.
 
-The installer reuses the native regular key, or prompts if it cannot read its literal configuration. vmagent runs as the same rootless `lemongate` account, with its own user service and persistent queue. Podman is required for the collector, including alongside a binary gateway.
-
-Defaults are written to private files; no container environment variables are needed:
-
-| Setting | Value |
+| Default | Value |
 | --- | --- |
-| `node_id`, `node_name` | Server `hostname -s`. |
-| `node_cluster` | Your chosen cluster. |
-| Log timezone | Host timezone; UTC fallback. |
-| Scrape interval | `10s`. |
-| Remote-write protocol | Prometheus. |
-| Maximum disk queue | `1GB` per remote-write URL; oldest samples drop when full. |
-| Diagnostics | `127.0.0.1:18429`, accessible on the server. |
+| Scrape interval | 10 seconds. |
+| `node_id`, `node_name` | Server hostname. |
+| Timezone | Host timezone. |
+| Local disk queue | Up to 1 GB per remote-write URL. |
+| Diagnostics | `http://127.0.0.1:18429/targets` on the server. |
 
-Files live in `/var/lib/lemongate/.local/share/lemongate/monitoring`: `prometheus.yml`, one runtime argument per line in `args`, `start.sh`, private `api-key` and `remote-password`, and forwarding `settings.json`. The shell wrapper reads argument lines literally, without evaluating shell code. The remote password is passed through a file, not a process argument. Backups include these private settings.
+Rerun the installer to change forwarding settings. If you rotate the regular Lemonade key, update metrics setup too.
 
-Rerun the installer to keep and restart forwarding, or answer **y** to change its settings. Gateway upgrades regenerate the local scrape target and preserve the queue and public `instance` label. After rotating the regular native key, reconfigure metrics too. Collector setup failure preserves the working gateway and attempts to restore an existing collector. Its health endpoint confirms local startup; check the remote backend for delivery.
+## Check the collector
 
-## Compose alternative
-
-[compose-vmagent.yml](stacks/compose-vmagent.yml) and its [sample configuration](stacks/vmagent) provide a standalone option. Use it **instead of** the installer's collector service. It requires a Podman Compose provider.
-
-1. Copy the stack and sample directory to `/var/lib/lemongate/metrics-compose`, owned by `lemongate:lemongate`, with private directory/file permissions.
-2. Edit `vmagent/args`: remote-write URL, optional username and host timezone. Remove both basic-auth lines if unused. Edit `vmagent/prometheus.yml`: native loopback address and node labels. Keep the container on the Lemonade host.
-3. Create private `vmagent/api-key` and `vmagent/remote-password` files. Use the regular native API key for scraping.
-4. Define `lg` from [service account setup](service-account.md#3-enable-startup-and-define-lg), then start:
+From your normal server account, open a terminal as `lemongate`. Skip this step if you are already in that account:
 
 ```bash
-lg env VMAGENT_CONFIG_DIR=/var/lib/lemongate/metrics-compose/vmagent \
-  podman compose -f /var/lib/lemongate/metrics-compose/compose-vmagent.yml up -d
+sudo -H -u lemongate env \
+  XDG_RUNTIME_DIR="/run/user/$(id -u lemongate)" \
+  DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$(id -u lemongate)/bus" \
+  bash -c 'cd "$HOME" && exec bash'
 ```
 
-Manage this collector through Compose. Do not also enable the installer's collector; both use the same local diagnostics port. Queue data lives in the stack's named volume.
-
-For an existing external vmagent, add an HTTPS `/metrics` job using `authorization.credentials_file` for the regular key and `tls_config.ca_file` for LemonGate's [public CA](trust.md). Use a saved hostname/IP and port, and set `follow_redirects: false`. JSON `/v1/stats` is for ad-hoc queries, not Prometheus scraping.
-
-## Verify
-
-On the server:
+Copy the commands below into that new terminal. Run `exit` when finished to return to your normal account.
 
 ```bash
-lg systemctl --user status lemongate-metrics
+systemctl --user status lemongate-metrics
+podman logs --tail 50 lemongate-metrics
 curl -fsS http://127.0.0.1:18429/targets
 ```
 
-Check the destination Grafana datasource:
+In the receiving Grafana/Prometheus deployment, both queries should return `1`:
 
 ```promql
 up{job="lemonade"}
 lemonade_server_up{job="lemonade"}
 ```
 
-Both should be `1`. A scrape 401 indicates a wrong key; an external HTTPS scrape certificate error indicates missing/stale CA trust. Remote-write authentication failures appear in `lg podman logs --tail 100 lemongate-metrics`. No ST endpoint or credentials are bundled.
+## Compose alternative
 
-The defaults follow the [node metrics stack](https://github.com/Josh5/grafana-docker-swarm/blob/master/docker-swarm-templates/docker-compose.node-metrics-collection-stack.yml), with [vmagent runtime flags](https://docs.victoriametrics.com/victoriametrics/vmagent/) written into files rather than environment variables. This collector scrapes Lemonade and itself; it needs no container-runtime socket or host exporter privileges.
+Use [compose-vmagent.yml](https://github.com/Streaming-Tech/lemongate/blob/master/docs/stacks/compose-vmagent.yml) and its [sample files](https://github.com/Streaming-Tech/lemongate/tree/master/docs/stacks/vmagent) **instead of** the installer-managed collector:
+
+1. Copy them to `/var/lib/lemongate/metrics-compose`, owned by `lemongate`.
+2. Set the remote URL/credentials in `vmagent/args` and private credential files. Set node labels in `vmagent/prometheus.yml`.
+3. From the `lemongate` terminal opened above, start with your Podman Compose provider:
+
+```bash
+VMAGENT_CONFIG_DIR=/var/lib/lemongate/metrics-compose/vmagent \
+  podman compose -f /var/lib/lemongate/metrics-compose/compose-vmagent.yml up -d
+```
+
+For an existing external collector, scrape LemonGate's HTTPS `/metrics` with the regular API key, its public CA and `follow_redirects: false`. `/v1/stats` returns JSON, not Prometheus metrics.

@@ -12,4 +12,8 @@ After login, Lemonade opens directly. Hover over or tap the green corner leaf to
 
 ![Native Lemonade chat interface with the expanded green leaf and logout menu in the top-left corner](logout-menu.png)
 
-Screenshots show a native Linux deployment; browser chrome is cropped out. Model/backend administration and **Connect a harness** captures are still to follow. Keep credentials and personal network details out of future captures.
+## API Console
+
+Call API features not yet exposed in Lemonade's Web UI, with a live reference beside the request editor. [Console guide](../api-console.md).
+
+![LemonGate API Console with a model-list request and live reference](api-console.png)

@@ -1,0 +1,9 @@
+module.exports = {
+  guides: [
+    'getting-started',
+    {type: 'category', label: 'Install & configure', items: ['install', 'manual-account-setup', 'linux-server', 'networking', 'usage', 'automation', 'binary', 'docker', 'oidc']},
+    {type: 'category', label: 'Use LemonGate', items: ['service-account', 'trust', 'api-console', 'monitoring']},
+    {type: 'category', label: 'Maintenance & help', items: ['upgrades', 'troubleshooting']},
+    {type: 'category', label: 'How it works', items: ['security']},
+  ],
+};

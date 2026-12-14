@@ -825,7 +825,7 @@ case_scoped_image_cleanup() (
             printf 'stopped-snapshot\n'
             ;;
         images)
-            [[ $* == *'label=org.opencontainers.image.source=https://github.com/0x04-GuiltySpark/lemongate'* ]]
+            [[ $* == *'label=org.opencontainers.image.source=https://github.com/Streaming-Tech/lemongate'* ]]
             printf 'sha256:current\nsha256:unused\nsha256:busy\n'
             ;;
         rm) [[ ${!#} == stopped-snapshot ]] ;;

@@ -1,43 +1,51 @@
-# File-based setup for automation
+# File-based setup
 
-The normal [interactive setup](install.md#2-run-interactive-setup) needs only the private state volume. Automation can initialise a **new** installation from mounted secret files.
+For unattended **new** installations, provide private files instead of entering credentials interactively.
 
-| File | Content |
+| File | Value |
 | --- | --- |
-| `secrets/lemonade-admin-key` | Chosen `LEMONADE_ADMIN_API_KEY` (use the same value in native Lemonade), at least 16 non-whitespace characters. |
-| `secrets/portal-password` | Separate initial browser password for `admin`, at least 16 characters. |
+| `secrets/lemonade-admin-key` | The same `LEMONADE_ADMIN_API_KEY` configured in native Lemonade. |
+| `secrets/portal-password` | A separate browser password. |
 
-First complete [service account setup](service-account.md) and define `lg`. Create the files under `/var/lib/lemongate/secrets` through your secret manager or a private editor, owned by `lemongate:lemongate`. Use directory mode 700 and file mode 600; each value occupies one line.
+Each value needs at least 16 characters on one line. First [create the service account](manual-account-setup.md).
+
+From your normal server account, open a terminal as `lemongate`. Skip this step if you are already in that account:
+
+```bash
+sudo -H -u lemongate env \
+  XDG_RUNTIME_DIR="/run/user/$(id -u lemongate)" \
+  DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$(id -u lemongate)/bus" \
+  bash -c 'cd "$HOME" && exec bash'
+```
+
+Copy the commands below into that new terminal. Run `exit` when finished to return to your normal account.
+
+Create the files in `$HOME/secrets` with your secret manager or editor. Use mode `700` for the directory and `600` for the files.
 
 ```bash
 SERVER_NAME=$(hostname -s)
-HTTPS_PORT=8443
-IMAGE=ghcr.io/0x04-guiltyspark/lemongate:latest
-lg podman volume create lemongate-state
-lg podman run --rm --network host --hostname "$SERVER_NAME" \
-  -v lemongate-state:/state -v "/var/lib/lemongate/secrets:/secrets:ro,Z" \
-  "$IMAGE" init --port "$HTTPS_PORT" \
+IMAGE=ghcr.io/streaming-tech/lemongate:latest
+podman run --rm --network host --hostname "$SERVER_NAME" \
+  -v lemongate-state:/state -v "$HOME/secrets:/secrets:ro,Z" \
+  "$IMAGE" init --port 8443 \
   --admin-key-file /secrets/lemonade-admin-key \
   --password-file /secrets/portal-password
-lg podman create --name lemongate --network host \
-  -v lemongate-state:/state -v "/var/lib/lemongate/secrets:/secrets:ro,Z" \
-  "$IMAGE" run
+podman create --name lemongate --network host \
+  -v lemongate-state:/state -v "$HOME/secrets:/secrets:ro,Z" "$IMAGE" run
 ```
 
-Install/enable the user service from [manual installation](install.md#3-start-lemongate), keeping this container and its extra secret mount; skip that guide’s container-create command.
+Enable the user service from [manual installation](install.md#3-start-lemongate), skipping its container-create command. Keep the secret mount during upgrades. Remove `:Z` on hosts without SELinux.
 
-Next [install/configure native Lemonade](linux-server.md) with the same admin key, a different regular API key and the saved origin list before browser use. Remove `:Z` on hosts without SELinux.
-
-File-based init refuses an existing configuration, preventing unattended identity replacement. Use `configure` for address changes or interactive `init` to change credentials. Retain external mounts while configuration references them, including any OIDC client-secret file.
+File-based `init` refuses an existing configuration. Use interactive [reconfiguration](install.md#reconfigure) to change credentials later.
 
 ## Back up external secrets
 
-The state backup in [upgrade and recovery](upgrades.md) does not include host-mounted files. Back those up too:
+State-volume exports do not include host-mounted files. In the `lemongate` terminal, create a separate private backup:
 
 ```bash
 umask 077
-lg tar -C /var/lib/lemongate -czf - secrets > "$BACKUP/secrets.tar.gz"
-tar -tzf "$BACKUP/secrets.tar.gz" > /dev/null
+mkdir -p "$HOME/lemongate-backups"
+tar -C "$HOME" -czf "$HOME/lemongate-backups/secrets.tar.gz" secrets
 ```
 
-Keep the original secret paths/mounts during container replacement. If restoring state that references `/secrets`, restore the matching secret snapshot and mount it at the same path.
+Restore these files at their original paths, with their original mounts, when restoring matching state.

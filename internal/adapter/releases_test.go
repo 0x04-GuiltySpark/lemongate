@@ -40,7 +40,7 @@ func TestReleaseChecksShareCacheAndRefresh(t *testing.T) {
 	var calls atomic.Int32
 	c.client.Transport = releaseTransport(func(r *http.Request) (*http.Response, error) {
 		calls.Add(1)
-		if r.URL.String() != "https://api.github.com/repos/0x04-GuiltySpark/lemongate/releases/latest" || r.Header.Get("Authorization") != "" || r.Header.Get("Cookie") != "" {
+		if r.URL.String() != "https://api.github.com/repos/Streaming-Tech/lemongate/releases/latest" || r.Header.Get("Authorization") != "" || r.Header.Get("Cookie") != "" {
 			t.Error("release destination or credential boundary changed")
 		}
 		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(`{"tag_name":"v0.10.0","html_url":"https://evil.test"}`)), Header: make(http.Header)}, nil

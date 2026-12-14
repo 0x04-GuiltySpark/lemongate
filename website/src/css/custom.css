@@ -1,0 +1,61 @@
+:root {
+  --ifm-color-primary: #436c0c;
+  --ifm-color-primary-dark: #3c610b;
+  --ifm-color-primary-darker: #395c0a;
+  --ifm-color-primary-darkest: #2f4c08;
+  --ifm-color-primary-light: #4a770d;
+  --ifm-color-primary-lighter: #4d7c0e;
+  --ifm-color-primary-lightest: #578c10;
+  --ifm-background-color: #fbfaf5;
+  --ifm-background-surface-color: #ffffff;
+  --ifm-font-color-base: #24271d;
+  --ifm-font-family-base: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --ifm-heading-font-weight: 700;
+  --ifm-line-height-base: 1.7;
+  --ifm-navbar-height: 4.5rem;
+  --ifm-code-font-size: 90%;
+  --lg-surface: #f0f0e7;
+  --lg-muted: #575e4b;
+  --lg-border: #d6d9cb;
+  --lg-accent: #ffe047;
+  --lg-ink: #20231b;
+}
+
+[data-theme='dark'] {
+  --ifm-color-primary: #ffe047;
+  --ifm-color-primary-dark: #ffda22;
+  --ifm-color-primary-darker: #ffd70f;
+  --ifm-color-primary-darkest: #d6b300;
+  --ifm-color-primary-light: #ffe66c;
+  --ifm-color-primary-lighter: #ffe97f;
+  --ifm-color-primary-lightest: #fff1b6;
+  --ifm-background-color: #13150f;
+  --ifm-background-surface-color: #1b1e16;
+  --ifm-font-color-base: #f3f3e9;
+  --ifm-navbar-background-color: #13150f;
+  --lg-surface: #1b1e16;
+  --lg-muted: #b7bdab;
+  --lg-border: #373e2d;
+  --lg-ink: #f3f3e9;
+}
+
+html { scroll-padding-top: 6rem; }
+.navbar { border-bottom: 1px solid var(--lg-border); box-shadow: none; }
+.navbar__brand { gap: .4rem; }
+.navbar__title { letter-spacing: -.035em; font-size: 1.3rem; }
+.navbar__link { font-size: .92rem; font-weight: 550; }
+.navbar__logo { height: 2.3rem; }
+.navbar__inner { max-width: 1440px; margin: 0 auto; }
+.button { border-radius: 7px; font-weight: 650; min-height: 48px; display: inline-flex; align-items: center; gap: .8rem; }
+.button--primary { --ifm-button-background-color: var(--lg-accent); --ifm-button-border-color: var(--lg-accent); --ifm-button-color: #20210f; }
+.button--primary:hover { --ifm-button-background-color: #f3d130; --ifm-button-border-color: #f3d130; --ifm-button-color: #20210f; }
+.markdown h1 { font-size: clamp(2.1rem, 4vw, 3rem); letter-spacing: -.04em; line-height: 1.15; }
+.markdown h2 { letter-spacing: -.025em; }
+.markdown img { border-radius: 8px; max-width: 100%; }
+.markdown pre { border: 1px solid var(--lg-border); }
+.footer { --ifm-footer-background-color: #0e110b; --ifm-footer-color: #b7bdab; --ifm-footer-link-color: #d5dacb; border-top: 1px solid #373e2d; }
+.footer__title { color: #f3f3e9; }
+.footer__copyright { font-size: .85rem; margin-top: 2rem; }
+:focus-visible { outline: 2px solid var(--ifm-color-primary); outline-offset: 4px; }
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+@media (forced-colors: active) { .button { border: 1px solid ButtonText; } }

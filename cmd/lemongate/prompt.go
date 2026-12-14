@@ -11,8 +11,8 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/0x04-GuiltySpark/lemongate/internal/origin"
-	app "github.com/0x04-GuiltySpark/lemongate/internal/runtime"
+	"github.com/Streaming-Tech/lemongate/internal/origin"
+	app "github.com/Streaming-Tech/lemongate/internal/runtime"
 )
 
 type setupPrompter interface {

@@ -1,5 +1,5 @@
 FROM scratch
-LABEL org.opencontainers.image.source="https://github.com/0x04-GuiltySpark/lemongate" \
+LABEL org.opencontainers.image.source="https://github.com/Streaming-Tech/lemongate" \
       org.opencontainers.image.description="Secure LAN access for native Lemonade Server" \
       org.opencontainers.image.licenses="MIT"
 COPY dist/container/lemongate /usr/local/bin/lemongate

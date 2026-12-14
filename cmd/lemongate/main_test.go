@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	app "github.com/0x04-GuiltySpark/lemongate/internal/runtime"
+	app "github.com/Streaming-Tech/lemongate/internal/runtime"
 )
 
 func TestCLIExplicitAndDiscoveredOrigins(t *testing.T) {

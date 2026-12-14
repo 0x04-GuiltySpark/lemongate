@@ -22,7 +22,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/0x04-GuiltySpark/lemongate/internal/origin"
+	"github.com/Streaming-Tech/lemongate/internal/origin"
 )
 
 type Config struct {

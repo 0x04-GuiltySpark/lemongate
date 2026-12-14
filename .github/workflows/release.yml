@@ -9,7 +9,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   publish:
-    if: github.repository == '0x04-GuiltySpark/lemongate'
+    if: github.repository == 'Streaming-Tech/lemongate'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:
@@ -59,7 +59,7 @@ jobs:
             echo 'Release already exists; refusing to replace it' >&2
             exit 1
           fi
-          image=ghcr.io/0x04-guiltyspark/lemongate
+          image=ghcr.io/streaming-tech/lemongate
           mkdir -p dist/container/state
           touch dist/container/state/.keep
           cp "dist/lemongate_${TAG#v}_linux_amd64/bin/"* dist/container/
@@ -72,33 +72,42 @@ jobs:
           docker save "$image:$TAG" | gzip -n > "dist/lemongate_${TAG#v}_linux_amd64_image.tar.gz"
           (cd dist && sha256sum lemongate_*.tar.gz > SHA256SUMS)
           cat > dist/release-notes.md <<'NOTES'
-          Linux amd64/arm64 binary bundles include LemonGate and AuthCrunch. Container image: `ghcr.io/0x04-guiltyspark/lemongate:RELEASE_TAG` (Linux amd64). The `latest` image follows the most recently published release.
+          Linux amd64/arm64 binary bundles include LemonGate and AuthCrunch. Container image: `ghcr.io/streaming-tech/lemongate:RELEASE_TAG` (Linux amd64). The `latest` image follows the most recently published release.
 
           ### Quick install or upgrade
 
           ```bash
           curl -fsSL --proto '=https' --tlsv1.2 \
-            https://raw.githubusercontent.com/0x04-GuiltySpark/lemongate/main/install.sh | sudo bash
+            https://raw.githubusercontent.com/Streaming-Tech/lemongate/master/install.sh | sudo bash
           ```
 
           Existing settings, credentials and CA are retained. Optional vmagent setup forwards metrics with verified TLS and private credential files.
 
           ### Pull and deploy the tagged image with Podman
 
-          Complete [service account setup](https://github.com/0x04-GuiltySpark/lemongate/blob/RELEASE_TAG/docs/service-account.md) and define `lg`. For an existing default Podman installation:
+          For an existing default Podman installation, open a terminal as the service account:
 
           ```bash
-          IMAGE=ghcr.io/0x04-guiltyspark/lemongate:RELEASE_TAG
-          lg podman pull "$IMAGE" &&
-            lg systemctl --user stop lemongate &&
-            lg podman rm lemongate &&
-            lg podman create --name lemongate --network host \
-              -v lemongate-state:/state "$IMAGE" run &&
-            lg systemctl --user start lemongate
-          lg podman logs --tail 100 lemongate
+          sudo -H -u lemongate env \
+            XDG_RUNTIME_DIR="/run/user/$(id -u lemongate)" \
+            DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$(id -u lemongate)/bus" \
+            bash -c 'cd "$HOME" && exec bash'
           ```
 
-          [First-time manual installation](https://github.com/0x04-GuiltySpark/lemongate/blob/RELEASE_TAG/docs/install.md) | [Backup and recovery](https://github.com/0x04-GuiltySpark/lemongate/blob/RELEASE_TAG/docs/upgrades.md) | [CA trust](https://github.com/0x04-GuiltySpark/lemongate/blob/RELEASE_TAG/docs/trust.md)
+          Run the following commands in that terminal, then use `exit` to return to your normal account:
+
+          ```bash
+          IMAGE=ghcr.io/streaming-tech/lemongate:RELEASE_TAG
+          podman pull "$IMAGE" &&
+            systemctl --user stop lemongate &&
+            podman rm lemongate &&
+            podman create --name lemongate --network host \
+              -v lemongate-state:/state "$IMAGE" run &&
+            systemctl --user start lemongate
+          podman logs --tail 100 lemongate
+          ```
+
+          [First-time manual installation](https://github.com/Streaming-Tech/lemongate/blob/RELEASE_TAG/docs/install.md) | [Backup and recovery](https://github.com/Streaming-Tech/lemongate/blob/RELEASE_TAG/docs/upgrades.md) | [CA trust](https://github.com/Streaming-Tech/lemongate/blob/RELEASE_TAG/docs/trust.md)
           NOTES
           sed -i "s/RELEASE_TAG/$TAG/g" dist/release-notes.md
           gh release create "$TAG" dist/lemongate_*.tar.gz dist/SHA256SUMS \

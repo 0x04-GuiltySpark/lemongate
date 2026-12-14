@@ -9,7 +9,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/0x04-GuiltySpark/lemongate/internal/origin"
+	"github.com/Streaming-Tech/lemongate/internal/origin"
 )
 
 // DiscoverOrigins snapshots this network namespace's hostname/default IPv4 route.

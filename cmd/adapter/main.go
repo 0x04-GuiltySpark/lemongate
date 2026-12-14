@@ -14,7 +14,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/0x04-GuiltySpark/lemongate/internal/adapter"
+	"github.com/Streaming-Tech/lemongate/internal/adapter"
 )
 
 var version = "dev"

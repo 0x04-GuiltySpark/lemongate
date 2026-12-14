@@ -1,3 +1,3 @@
-module github.com/0x04-GuiltySpark/lemongate
+module github.com/Streaming-Tech/lemongate
 
 go 1.25.0

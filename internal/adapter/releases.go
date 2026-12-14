@@ -53,7 +53,7 @@ func (c *releaseChecker) status(ctx context.Context) releaseStatus {
 	if !c.checked.IsZero() && time.Since(c.checked) < releaseCheckInterval {
 		return c.cached
 	}
-	r, err := http.NewRequestWithContext(ctx, http.MethodGet, "https://api.github.com/repos/0x04-GuiltySpark/lemongate/releases/latest", nil)
+	r, err := http.NewRequestWithContext(ctx, http.MethodGet, "https://api.github.com/repos/Streaming-Tech/lemongate/releases/latest", nil)
 	if err != nil {
 		return c.cached
 	}

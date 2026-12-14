@@ -1,0 +1,63 @@
+name: Documentation
+on:
+  push:
+    branches: [master]
+    paths: ['website/**', 'docs/**', '.github/workflows/documentation.yml']
+  pull_request:
+    paths: ['website/**', 'docs/**', '.github/workflows/documentation.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: documentation-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  build:
+    name: Build Docusaurus
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      DOCUSAURUS_TELEMETRY_DISABLED: 'true'
+    steps:
+      - name: Fetch exact source
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$GITHUB_SHA" =~ ^[0-9a-f]{40}$ ]]
+          git init source
+          cd source
+          git remote add origin "https://github.com/${GITHUB_REPOSITORY}.git"
+          git fetch --depth=1 origin "$GITHUB_SHA"
+          git checkout --detach FETCH_HEAD
+      - name: Check runner Node.js
+        run: node -e 'if (Number(process.versions.node.split(".")[0]) < 20) process.exit(1)'
+      - name: Install locked website dependencies
+        working-directory: source/website
+        run: npm ci --ignore-scripts --no-fund
+      - name: Build website and check links
+        working-directory: source/website
+        run: npm run build
+      - name: Upload Pages artifact
+        if: github.event_name != 'pull_request'
+        uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+        with:
+          path: source/website/build
+  deploy:
+    name: Deploy GitHub Pages
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/master' && github.repository == 'Streaming-Tech/lemongate'
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    concurrency:
+      group: github-pages
+      cancel-in-progress: false
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

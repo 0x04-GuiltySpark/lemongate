@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 690" role="img" aria-labelledby="title description">
+  <title id="title">LemonGate connection flow</title>
+  <desc id="description">A browser signs in with a password. An API client sends its regular Lemonade key. Both connect to LemonGate using HTTPS. On the same Linux server, LemonGate forwards browser actions with its stored admin key and client actions with the original regular key. Lemonade validates those API keys over a local loopback connection.</desc>
+  <defs><marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0 0 10 5 0 10Z" fill="#b6cf8e"/></marker></defs>
+  <rect width="640" height="690" rx="16" fill="#151810"/>
+  <g font-family="system-ui, sans-serif" text-anchor="middle">
+    <text x="320" y="40" fill="#c9d0bf" font-size="22">On your laptop</text>
+    <g fill="#252c1d" stroke="#66784e" stroke-width="2">
+      <rect x="40" y="65" width="260" height="100" rx="10"/>
+      <rect x="340" y="65" width="260" height="100" rx="10"/>
+    </g>
+    <g fill="#f3f3e9" font-size="26" font-weight="650"><text x="170" y="107">Browser</text><text x="470" y="107">API client</text></g>
+    <g fill="#c9d0bf" font-size="22"><text x="170" y="140">Login password</text><text x="470" y="140">Regular API key</text></g>
+    <rect x="20" y="245" width="600" height="420" rx="12" fill="none" stroke="#66784e" stroke-width="2" stroke-dasharray="8 6"/>
+    <text x="320" y="282" fill="#c9d0bf" font-size="22">On the same Linux server</text>
+    <g stroke="#b6cf8e" stroke-width="3" marker-end="url(#arrow)"><path d="M170 165V310"/><path d="M470 165V310"/></g>
+    <g fill="#ffe047" font-size="24"><text x="170" y="212">HTTPS</text><text x="470" y="212">HTTPS</text></g>
+    <rect x="45" y="315" width="550" height="100" rx="10" fill="#2c301a" stroke="#ffe047" stroke-width="2"/>
+    <text x="320" y="357" fill="#ffe047" font-size="29" font-weight="700">LemonGate</text>
+    <text x="320" y="390" fill="#f3f3e9" font-size="22">TLS + browser login</text>
+    <g stroke="#b6cf8e" stroke-width="3" marker-end="url(#arrow)"><path d="M170 415V540"/><path d="M470 415V540"/></g>
+    <g fill="#151810"><rect x="95" y="445" width="150" height="34"/><rect x="370" y="445" width="200" height="34"/></g>
+    <g fill="#c9d0bf" font-size="22"><text x="170" y="470">Admin key</text><text x="470" y="470">Client's key</text><text x="320" y="514">Local loopback</text></g>
+    <rect x="45" y="545" width="550" height="95" rx="10" fill="#252c1d" stroke="#66784e" stroke-width="2"/>
+    <text x="320" y="584" fill="#f3f3e9" font-size="28" font-weight="650">Lemonade Server</text>
+    <text x="320" y="618" fill="#c9d0bf" font-size="22">Validates its existing API keys</text>
+  </g>
+</svg>

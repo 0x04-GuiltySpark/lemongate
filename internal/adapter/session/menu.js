@@ -86,7 +86,7 @@
         && /^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$/.test(status.latest_version);
       if (available) {
         update.textContent = `${status.latest_version} available · Upgrade ↗`;
-        update.href = `https://github.com/0x04-GuiltySpark/lemongate/releases/tag/${status.latest_version}`;
+        update.href = `https://github.com/Streaming-Tech/lemongate/releases/tag/${status.latest_version}`;
       }
       update.hidden = !available;
     } catch { /* Release checks must not interrupt the portal. */ }
