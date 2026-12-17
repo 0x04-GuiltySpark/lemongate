@@ -1,11 +1,13 @@
 (() => {
   if (document.getElementById('lemongate-session')) return;
+  const assetVersion = new URL(document.currentScript?.src || location.href).searchParams.get('v');
+  const assetURL = name => '/_lemongate/' + name + (assetVersion ? '?v=' + encodeURIComponent(assetVersion) : '');
   const host = document.createElement('div');
   host.id = 'lemongate-session';
   const root = host.attachShadow({ mode: 'open' });
   const style = document.createElement('link');
   style.rel = 'stylesheet';
-  style.href = '/_lemongate/session.css';
+  style.href = assetURL('session.css');
   const shell = document.createElement('div');
   shell.className = 'shell';
   const button = document.createElement('button');
@@ -121,7 +123,7 @@
   apiConsole.addEventListener('click', async () => {
     apiConsole.disabled = true;
     try {
-      const { openConsole } = await import('/_lemongate/console.js');
+      const { openConsole } = await import(assetURL('console.js'));
       pinned = false;
       hovered = false;
       show(false);
@@ -133,7 +135,7 @@
   downloadCA.addEventListener('click', async () => {
     downloadCA.disabled = true;
     try {
-      const { openConnection } = await import('/_lemongate/connect.js');
+      const { openConnection } = await import(assetURL('connect.js'));
       pinned = false;
       hovered = false;
       show(false);
