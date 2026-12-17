@@ -170,11 +170,12 @@ def main():
                     status == 401 and headers.get_content_type() == "application/json"
                 ), (status, headers.get_content_type())
                 status, body, _ = request("/_lemongate/ca.crt")
-                assert body != ca.read_bytes(), "logged-out client downloaded the CA"
+                assert status == 200 and body == ca.read_bytes(), "public CA download failed"
                 assert request(
                     "/_lemongate/ca.crt",
                     headers={"Authorization": "Bearer " + regular},
-                )[0] == 403, "API key bypassed browser-only CA download"
+                )[0] == 200, "public CA route depended on API credentials"
+                assert request("/_lemongate/ca.crt", form={})[0] == 405
                 for path in ("/_lemongate/connection", "/_lemongate/connect.js"):
                     assert b"data-local-auto" in request(path)[1], path
                     assert request(
@@ -238,6 +239,7 @@ def main():
                 assert body.count(b"/_lemongate/session.js") == 1, (
                     "login did not open proxied Lemonade"
                 )
+                asset_version = re.search(rb'/_lemongate/session.js\?v=([a-f0-9]{16})', body).group(1).decode()
                 token = next(
                     cookie for cookie in jar if cookie.name == "AUTHP_ACCESS_TOKEN"
                 )
@@ -299,7 +301,7 @@ def main():
                 status, body, _ = request("/_lemongate/connect")
                 assert status == 200 and admin.encode() not in body
                 for asset in ("session.js", "session.css", "console.js", "connect.js"):
-                    status, body, _ = request("/_lemongate/" + asset)
+                    status, body, _ = request("/_lemongate/" + asset + "?v=" + asset_version)
                     assert status == 200 and body and admin.encode() not in body
                 status, body, _ = request(
                     "/auth/portal?redirect_url=https://outside.invalid/",
@@ -400,8 +402,8 @@ def main():
                 assert b"/_lemongate/session.js" not in body, (
                     "logged-out browser reached Lemonade"
                 )
-                assert request("/_lemongate/ca.crt")[1] != ca.read_bytes(), (
-                    "logged-out browser retained CA download access"
+                assert request("/_lemongate/ca.crt")[1] == ca.read_bytes(), (
+                    "public CA download unavailable after logout"
                 )
                 for path in ("/_lemongate/connection", "/_lemongate/connect.js"):
                     assert b"data-local-auto" in request(path)[1], path

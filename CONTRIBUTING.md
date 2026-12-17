@@ -37,7 +37,7 @@ make docs
 | --- | --- |
 | `make fmt` | Format first-party Go source. Follow existing formatting for other languages. |
 | `make lint` | Go formatting/vet; UTF-8/LF/whitespace checks; Bash, Python and non-JSX JavaScript syntax; JSON parsing. |
-| `make test` | Go race tests, installer fixtures, API Console/connection recipes and release-version guards. |
+| `make test` | Go race tests, installer/client-setup fixtures, API Console/connection recipes and release-version guards. |
 | `make docs` | Docusaurus production build with broken links/anchors treated as errors; also compiles JSX/CSS. |
 | `make check` | All checks above except automatic formatting. |
 | `make integration` | Real AuthCrunch/LemonGate authentication and routing checks using supplied binaries. |

@@ -165,8 +165,22 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	r = r.WithContext(context.WithValue(r.Context(), originContextKey{}, selected))
 	mode := r.Header.Get("X-Lemongate-Mode")
-	if len(r.Header.Values("X-Lemongate-Mode")) != 1 || (mode != "browser" && mode != "api") {
+	if len(r.Header.Values("X-Lemongate-Mode")) != 1 || (mode != "browser" && mode != "api" && mode != "certificate") {
 		fail(w, 403, "untrusted request mode")
+		return
+	}
+	if mode == "certificate" {
+		// Only this fixed public certificate may bypass browser/API authentication.
+		if r.URL.Path != "/_lemongate/ca.crt" {
+			fail(w, http.StatusForbidden, "public certificate route only")
+			return
+		}
+		if r.Method != http.MethodGet {
+			w.Header().Set("Allow", "GET")
+			fail(w, http.StatusMethodNotAllowed, "method not allowed")
+			return
+		}
+		h.certificate(w)
 		return
 	}
 	if mode == "api" {

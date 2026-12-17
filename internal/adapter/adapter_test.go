@@ -629,3 +629,28 @@ func TestMetricsReadOnlyNativeCredentials(t *testing.T) {
 		}
 	}
 }
+
+func TestUnauthenticatedCertificateRouteIsNarrow(t *testing.T) {
+	h, d := setup(t, func(w http.ResponseWriter, r *http.Request) { t.Error("public route reached upstream") })
+	for _, auth := range []string{"", "Bearer invalid", "Bearer " + native} {
+		w := request(h, "GET", "/_lemongate/ca.crt", "certificate", auth, "")
+		block, rest := pem.Decode(w.Body.Bytes())
+		if w.Code != 200 || block == nil || block.Type != "CERTIFICATE" || len(rest) != 0 {
+			t.Fatalf("invalid public certificate: %d", w.Code)
+		}
+	}
+	for _, p := range []string{"/_lemongate/connection", "/_lemongate/connect", "/v1/models", "/internal/set", "/_lemongate/root.key"} {
+		if w := request(h, "GET", p, "certificate", "", ""); w.Code != 403 {
+			t.Fatalf("public mode escaped to %s: %d", p, w.Code)
+		}
+	}
+	for _, method := range []string{"POST", "PUT", "DELETE"} {
+		if w := request(h, method, "/_lemongate/ca.crt", "certificate", "", ""); w.Code != 405 {
+			t.Fatal(w.Code)
+		}
+	}
+	os.WriteFile(filepath.Join(d, "root.crt"), pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: []byte("secret")}), 0600)
+	if w := request(h, "GET", "/_lemongate/ca.crt", "certificate", "", ""); w.Code != 503 {
+		t.Fatal("private key served")
+	}
+}

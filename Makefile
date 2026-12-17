@@ -13,6 +13,7 @@ test:
 	bash scripts/test-install.sh
 	node scripts/test-console.mjs
 	node scripts/test-connection.mjs
+	PYTHONDONTWRITEBYTECODE=1 python3 scripts/test-client-setup.py
 	python3 scripts/test-release.py
 
 docs:

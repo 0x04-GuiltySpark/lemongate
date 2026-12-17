@@ -6,7 +6,7 @@ Read [CONTRIBUTING.md](CONTRIBUTING.md) before changing code or preparing a PR. 
 
 - Target `master`. Work in a feature branch in your fork and open a PR against `Streaming-Tech/lemongate`.
 - Keep LemonGate a narrow HTTPS/browser-login proxy for native Lemonade. Lemonade validates regular and admin API keys; do not replace that policy with a second client-key system.
-- Keep administration, CA downloads and connection metadata behind browser authentication. API-key clients may use inference, discovery, read-only statistics and metrics; they must not gain model-management or server-configuration access.
+- Keep administration, the connection wizard and connection metadata behind browser authentication. Only the fixed public CA certificate download may be unauthenticated; never expose private keys or a directory listing. API-key clients may use inference, discovery, read-only statistics and metrics; they must not gain model-management or server-configuration access.
 - Never commit credentials, CA private keys, runtime state or private logs. Use synthetic state for tests. Preserve existing users, credentials and CA trust during upgrades.
 - Document browser CA download through **Connect a harness** as the normal setup. Shell export belongs in troubleshooting as an optional fallback.
 

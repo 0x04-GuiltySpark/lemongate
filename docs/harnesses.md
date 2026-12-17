@@ -1,141 +1,130 @@
 # Connect a harness
 
-Open the green corner leaf → **Connect a harness** after signing in. The dialog downloads the CA, shows its fingerprint and generates settings for your current HTTPS address. Choose your harness, enter the CA file’s permanent absolute path and your model ID or alias.
+Open the green corner leaf → **Connect a harness** after signing in.
 
-## Before you start
+1. **Certificate:** download the root to any readable location on the client host and verify its SHA-256.
+2. **Client:** choose your harness and model. The root certificate path is filled from step 1; change it if needed.
+3. **Configure:** choose quick setup or the manual guidance below.
+4. **Test:** check HTTPS and model discovery.
 
-1. Save the CA on the computer running the harness. [Verify a certificate warning if needed](troubleshooting.md#export-the-ca-over-ssh-fallback) before trusting it.
-2. Use **LEMONADE_API_KEY**, not the admin key or browser password.
-3. Merge the example into your existing configuration. Set model context/output limits to the values your backend supports.
-4. Restart the client after changing CA settings. For a background service, set the variables in that service’s environment too.
+[Verify a browser certificate warning](troubleshooting.md#export-the-ca-over-ssh-fallback) before trusting the wizard.
 
-Your harness → **HTTPS + regular API key** → LemonGate → **loopback** → Lemonade
+## Quick setup
 
-The recipes below cover Hermes, OpenCode, DSH, Pi and OpenClaw. Pi has an official Lemonade guide, DSH has a community Lemonade integration, and AMD publishes an OpenClaw/Lemonade playbook. Hermes and OpenCode document OpenAI-compatible provider configuration. There is no reliable Lemonade-specific usage ranking; these are selected integrations, not a “top five” claim. Reviewed against upstream documentation on 14 December 2026; individual client/model combinations are not certified here.
+In **Configure**, run the quick setup command in Bash on your harness computer. Requires Python 3.9+; no sudo needed. Restart your client afterwards.
 
-## Set the key in your terminal
+Set the endpoint, model and regular API key through your client’s own setup. For Hermes, add a provider named **lemonade** with `hermes model` before running quick setup. Use the manual guidance below for client-specific connection settings, services or containers.
 
-Use a Bash terminal on Linux, macOS or WSL. On macOS, run `bash` first.
+## Manual setup: understand the settings
 
-```bash
-read -rs -p 'Regular Lemonade API key: ' LEMONADE_API_KEY; echo
-export LEMONADE_API_KEY
-```
+HTTPS needs a trusted CA as well as the regular Lemonade API key. The CA proves the server’s identity; it does not replace the API key. Use these connection values:
 
-Replace the URL, model and absolute CA path in each example. The in-app dialog fills in your current URL automatically.
+| Setting | Value |
+| --- | --- |
+| Provider name | lemonade |
+| OpenAI-compatible URL | https://YOUR_SERVER:YOUR_PORT/v1 |
+| Model | Exact Lemonade model ID or alias |
+| Credential | Regular LEMONADE_API_KEY |
+
+### How the client receives the CA
+
+For Node-based clients, NODE_EXTRA_CA_CERTS adds your root file or bundle to the normal public roots. It must be set before the client process starts. You can provide it in a terminal, a wrapper launcher, shell startup files or the service/container environment. Choose the scope that fits how you run the client; see [manual launch options](trust.md#manual-launch-options).
+
+Hermes instead exposes a provider-specific ssl_ca_cert setting. Keep ssl_verify enabled and its existing stored-key reference. Other runtimes may use a system trust store or their own CA bundle; [compare trust options](trust.md).
+
+The examples below explain each client’s connection settings. Treat commands as examples, merge configuration instead of replacing whole files, and use the native UI/CLI where available. Supply referenced API-key variables through your credential manager or a private environment file. Replace example model limits with the limits your backend supports.
 
 ## OpenCode
 
-Run `opencode --version`. For v1, select **v1** in the dialog to generate its `provider/npm/options` format; the example below is v2. Set CA trust before launching the process; the background service needs its own environment.
-
-**Merge into opencode.jsonc (OpenCode v2)**:
-
-```json
-{
-  "providers": {
-    "lemongate": {
-      "name": "LemonGate",
-      "env": [
-        "LEMONADE_API_KEY"
-      ],
-      "package": "@opencode/ai/providers/openai-compatible",
-      "settings": {
-        "baseURL": "https://YOUR_SERVER:YOUR_PORT/v1"
-      },
-      "models": {
-        "MODEL_NAME": {
-          "name": "MODEL_NAME"
-        }
-      }
-    }
-  },
-  "model": "lemongate/MODEL_NAME"
-}
-```
-
-Start from the terminal where you exported the key:
+Install the plugin once using the command below. It reads the saved host and regular API key and discovers Lemonade models. Then select lemonade and your model in OpenCode; no new provider block is needed. Update or remove any existing lemonade provider block: the plugin preserves it, including its old endpoint and credentials. Keep your CA and regular key in the launch environment.
 
 ```bash
-export NODE_EXTRA_CA_CERTS='/ABSOLUTE/PATH/lemongate-root.crt'
-opencode --standalone
-# Background service instead:
-# opencode service set env NODE_EXTRA_CA_CERTS '/ABSOLUTE/PATH/lemongate-root.crt'
-# opencode service start
+opencode plugin add opencode-lemonade
 ```
 
-[Reference 1](https://opencode.ai/docs/providers) · [Reference 2](https://opencode.ai/docs/network).
+**In OpenCode: select the lemonade provider and model**:
+
+```text
+Provider: lemonade
+Model: MODEL_NAME
+Server: https://YOUR_SERVER:YOUR_PORT/v1
+```
+
+Example start command, after configuring trust and credentials:
+
+```bash
+opencode --standalone
+```
+
+[Reference 1](https://github.com/abn/opencode-lemonade/blob/main/README.md) · [Reference 2](https://opencode.ai/docs/network).
 
 ## Hermes
 
-Use the named provider below, then restart Hermes. ssl_ca_cert applies to this provider without replacing trust for unrelated services.
+Run the Hermes setup wizard (hermes model), add a Custom endpoint named lemonade using this server’s /v1 URL, and enter your regular Lemonade API key and model there. Hermes stores the key separately and keeps its reference in the configuration. Keep that reference. Then use the web UI configuration editor or ~/.hermes/config.yaml to add only the TLS fields below to the existing provider. Do not replace the entry or create a duplicate.
 
-**Merge into ~/.hermes/config.yaml**:
-
-```yaml
-providers:
-  lemongate:
-    api: "https://YOUR_SERVER:YOUR_PORT/v1"
-    key_env: LEMONADE_API_KEY
-    transport: chat_completions
-    ssl_ca_cert: "/ABSOLUTE/PATH/lemongate-root.crt"
-    ssl_verify: true
-model:
-  provider: custom:lemongate
-  default: "MODEL_NAME"
+```bash
+hermes model
 ```
 
-Start from the terminal where you exported the key:
+**Add these TLS fields to the lemonade entry in custom_providers**:
+
+```yaml
+# Endpoint to enter in the wizard: https://YOUR_SERVER:YOUR_PORT/v1
+# Model to select: "MODEL_NAME"
+# Add inside the existing lemonade provider entry:
+ssl_ca_cert: "/ABSOLUTE/PATH/lemongate-root.crt"
+ssl_verify: true
+```
+
+Example start command, after configuring trust and credentials:
 
 ```bash
 hermes
 ```
 
-[Reference 1](https://hermesagent.com/docs/integrations/providers).
+[Reference 1](https://github.com/NousResearch/hermes-agent/blob/main/hermes_cli/config.py) · [Reference 2](https://hermesagent.com/docs/user-guide/configuration).
 
 ## DeepSeek Harness (DSH)
 
-Use the built-in pi-ai adapter for OpenAI-compatible endpoints. Select the lemongate provider and model in DSH. If your profile does not mount this adapter, follow its official configuration guide first.
-
-**Merge into the pi-ai adapter row in your profile’s cordis.patch.yml**:
-
-```yaml
-- name: '@deepseek-ai/dsh-llm-pi-ai'
-  config:
-    providers:
-      lemongate:
-        apiKeyEnv: LEMONADE_API_KEY
-        api: openai-completions
-        baseURL: "https://YOUR_SERVER:YOUR_PORT/v1"
-        models:
-          - id: "MODEL_NAME"
-            contextWindow: 32768
-```
-
-Start from the terminal where you exported the key:
+Start DSH with the CA setting below. In its web UI, open Settings → Models and add a custom OpenAI-compatible provider named lemonade. Enter the connection details below and your regular Lemonade API key there, then select the model. No provider file edits or API-key environment variables are needed.
 
 ```bash
-export NODE_EXTRA_CA_CERTS='/ABSOLUTE/PATH/lemongate-root.crt'
 dsh web
 ```
 
-[Reference 1](https://github.com/deepseek-ai/deepseek-harness/blob/master/packages/llm/llm-pi-ai/README.md) · [Reference 2](https://github.com/ziouf/dsh-lemonade-provider) · [Reference 3](https://nodejs.org/api/cli.html#node_extra_ca_certsfile).
+**In DSH: Settings → Models**:
+
+```text
+Provider name: lemonade
+Base URL: https://YOUR_SERVER:YOUR_PORT/v1
+API: OpenAI-compatible (chat completions)
+Model ID: MODEL_NAME
+API key: your regular Lemonade API key
+```
+[Reference 1](https://github.com/deepseek-ai/deepseek-harness/blob/master/docs/user/guide/providers.md) · [Reference 2](https://nodejs.org/api/cli.html#node_extra_ca_certsfile).
 
 ## Pi
 
-Lemonade has an official Pi integration. For remote HTTPS, configure this provider on the harness computer, start Pi with the CA environment, then choose lemongate and your model in /model.
+Lemonade has an official Pi integration. For remote HTTPS, configure this provider on the harness computer, start Pi with the CA environment, then choose lemonade and your model in /model.
 
 **Merge into ~/.pi/agent/models.json**:
 
 ```json
 {
   "providers": {
-    "lemongate": {
+    "lemonade": {
       "baseUrl": "https://YOUR_SERVER:YOUR_PORT/v1",
       "api": "openai-completions",
       "apiKey": "${LEMONADE_API_KEY}",
+      "compat": {
+        "supportsStore": false,
+        "maxTokensField": "max_tokens"
+      },
       "models": [
         {
-          "id": "MODEL_NAME"
+          "id": "MODEL_NAME",
+          "contextWindow": 32768,
+          "maxTokens": 4096
         }
       ]
     }
@@ -143,10 +132,9 @@ Lemonade has an official Pi integration. For remote HTTPS, configure this provid
 }
 ```
 
-Start from the terminal where you exported the key:
+Example start command, after configuring trust and credentials:
 
 ```bash
-export NODE_EXTRA_CA_CERTS='/ABSOLUTE/PATH/lemongate-root.crt'
 pi
 ```
 
@@ -154,50 +142,55 @@ pi
 
 ## OpenClaw
 
-Set contextWindow and maxTokens to your model’s actual limits. Start the gateway with the CA and key in its environment; a managed service needs those settings in its service environment too, followed by a restart.
-
-**Merge into ~/.openclaw/openclaw.json**:
-
-```json
-{
-  "models": {
-    "providers": {
-      "lemongate": {
-        "baseUrl": "https://YOUR_SERVER:YOUR_PORT/v1",
-        "apiKey": "${LEMONADE_API_KEY}",
-        "api": "openai-completions",
-        "models": [
-          {
-            "id": "MODEL_NAME",
-            "name": "MODEL_NAME",
-            "contextWindow": 32768,
-            "maxTokens": 4096
-          }
-        ]
-      }
-    }
-  },
-  "agents": {
-    "defaults": {
-      "model": {
-        "primary": "lemongate/MODEL_NAME"
-      }
-    }
-  }
-}
-```
-
-Start from the terminal where you exported the key:
+Run the wizard with the CA setting below. Choose Custom Provider (under More… if shown), enter these details and your regular Lemonade API key, then save. Let OpenClaw manage the provider and credentials. If you use its background service, give that service the CA environment setting and restart it; a terminal export may not reach the service.
 
 ```bash
-export NODE_EXTRA_CA_CERTS='/ABSOLUTE/PATH/lemongate-root.crt'
+openclaw onboard
+```
+
+**In the onboarding wizard: Custom Provider**:
+
+```text
+Provider name: lemonade
+Base URL: https://YOUR_SERVER:YOUR_PORT/v1
+Compatibility: OpenAI-compatible (chat completions)
+Model ID: MODEL_NAME
+API key: your regular Lemonade API key
+```
+
+Example start command, after configuring trust and credentials:
+
+```bash
 openclaw gateway run
 ```
 
-[Reference 1](https://developer.amd.com/playbooks/openclaw-lemonade-server/) · [Reference 2](https://docs.openclaw.ai/providers/vllm) · [Reference 3](https://docs.openclaw.ai/help/environment).
+[Reference 1](https://docs.openclaw.ai/start/wizard) · [Reference 2](https://docs.openclaw.ai/help/environment) · [Reference 3](https://nodejs.org/api/cli.html#node_extra_ca_certsfile).
 
-## Check before starting the harness
+## Paperclip
 
-Use the dialog’s CA-verified model-list command. JSON means TLS and API-key access work; 401 means the regular key needs checking. A certificate error means the CA path or saved HTTPS address needs checking. Keep TLS verification enabled.
+An environment file is one way to pass TLS settings into the Paperclip process; make sure its launcher actually loads that file. Configure the Lemonade URL, model and regular API key in Paperclip’s agent/provider settings. For a remote or containerised agent, the CA file must exist on its execution host too.
 
-For system/browser trust, see [Trust HTTPS](trust.md). Local model tool support and API compatibility still depend on Lemonade and the selected backend.
+**Environment setting in ~/paperclip.env**:
+
+```text
+# Lemonade URL for the agent: https://YOUR_SERVER:YOUR_PORT/v1
+# Model: "MODEL_NAME"
+NODE_EXTRA_CA_CERTS='/ABSOLUTE/PATH/lemongate-root.crt'
+```
+
+Example start command, after configuring trust and credentials:
+
+```bash
+set -a
+. "$HOME/paperclip.env"
+set +a
+paperclipai run
+```
+
+[Reference 1](https://github.com/paperclipai/paperclip-docs/blob/main/docs/reference/adapters/pi.md) · [Reference 2](https://github.com/paperclipai/paperclip-docs/blob/main/docs/reference/deploy/environment-variables.md).
+
+## Check the connection
+
+Run the model-list command in the dialog’s **Test** stage. Model-list JSON means HTTPS and the regular key work. A 401 means check the key; a certificate error means check the CA path and saved HTTPS address.
+
+For browser/system trust, see [Trust HTTPS](trust.md). These recipes were checked against upstream sources on 14 December 2026; client versions and model capabilities vary. No reliable Lemonade-specific popularity ranking is available.

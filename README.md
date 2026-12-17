@@ -7,7 +7,7 @@ A reverse proxy that adds **HTTPS and a browser password login** to [Lemonade Se
 - HTTPS for hostnames and IP addresses, with a configurable port and automatic certificate renewal.
 - Password-only browser login; API clients keep using Lemonade’s regular key.
 - API Console with a live endpoint reference for calls not yet covered by the Web UI.
-- A guided [Connect a harness](docs/harnesses.md) dialog with CA download and client settings.
+- A guided [Connect a harness](docs/harnesses.md) dialog with CA download, optional per-user trust setup and client settings.
 - Optional Prometheus metrics forwarding. Lemonade stays on loopback.
 
 ## Quick start or upgrade

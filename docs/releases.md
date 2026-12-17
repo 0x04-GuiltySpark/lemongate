@@ -8,7 +8,7 @@
 
 1. Include a `VERSION` bump with application changes: Go, embedded JavaScript/CSS, installer or packaging changes.
 2. Merge the reviewed PR into `master`.
-3. The **Release** workflow tests that merged commit, creates its version tag and publishes the GitHub downloads and tagged GHCR image. It also updates the `latest` image.
+3. The **Release** workflow tests that merged commit, creates its version tag and publishes the GitHub downloads and tagged GHCR image. It also updates the `latest` image. Downloads include `setup-client.py` for the wizard’s per-user CA setup, with its checksum in `SHA256SUMS`.
 
 Documentation-only PRs can leave `VERSION` unchanged; they publish the website without creating an application release. For a feature use a minor bump, for a compatible fix use a patch bump. Rebase and choose a newer value if another release lands first.
 
