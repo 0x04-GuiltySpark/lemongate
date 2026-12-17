@@ -6,6 +6,7 @@ No third-party Python packages, real Lemonade, GPU, keys or identity provider ne
 """
 
 import base64
+import hashlib
 import http.cookiejar
 import http.server
 import json
@@ -168,6 +169,18 @@ def main():
                 assert (
                     status == 401 and headers.get_content_type() == "application/json"
                 ), (status, headers.get_content_type())
+                status, body, _ = request("/_lemongate/ca.crt")
+                assert status == 200 and body == ca.read_bytes(), "public CA download failed"
+                assert request(
+                    "/_lemongate/ca.crt",
+                    headers={"Authorization": "Bearer " + regular},
+                )[0] == 200, "public CA route depended on API credentials"
+                assert request("/_lemongate/ca.crt", form={})[0] == 405
+                for path in ("/_lemongate/connection", "/_lemongate/connect.js"):
+                    assert b"data-local-auto" in request(path)[1], path
+                    assert request(
+                        path, headers={"Authorization": "Bearer " + regular}
+                    )[0] == 403, path
                 status, body, _ = request("/auth/login")
                 assert status == 200 and b"<title>LemonGate -" in body
                 assert b'type="hidden" name="username" value="gate-owner"' in body
@@ -226,6 +239,7 @@ def main():
                 assert body.count(b"/_lemongate/session.js") == 1, (
                     "login did not open proxied Lemonade"
                 )
+                asset_version = re.search(rb'/_lemongate/session.js\?v=([a-f0-9]{16})', body).group(1).decode()
                 token = next(
                     cookie for cookie in jar if cookie.name == "AUTHP_ACCESS_TOKEN"
                 )
@@ -286,15 +300,28 @@ def main():
                 )
                 status, body, _ = request("/_lemongate/connect")
                 assert status == 200 and admin.encode() not in body
-                for asset in ("session.js", "session.css", "console.js"):
-                    status, body, _ = request("/_lemongate/" + asset)
+                for asset in ("session.js", "session.css", "console.js", "connect.js"):
+                    status, body, _ = request("/_lemongate/" + asset + "?v=" + asset_version)
                     assert status == 200 and body and admin.encode() not in body
                 status, body, _ = request(
                     "/auth/portal?redirect_url=https://outside.invalid/",
                     headers={"Accept": "text/html"},
                 )
                 assert status == 200 and b"Lemonade fixture" in body
-                assert request("/_lemongate/ca.crt")[1] == ca.read_bytes()
+                status, certificate, headers = request("/_lemongate/ca.crt")
+                assert status == 200 and certificate == ca.read_bytes()
+                assert headers["Content-Disposition"] == (
+                    'attachment; filename="lemongate-root.crt"'
+                )
+                assert headers["Cache-Control"] == "no-store"
+                assert b"PRIVATE KEY" not in certificate
+                status, metadata, headers = request("/_lemongate/connection")
+                digest = hashlib.sha256(
+                    ssl.PEM_cert_to_DER_cert(ca.read_text())
+                ).hexdigest().upper()
+                expected = ":".join(digest[i : i + 2] for i in range(0, len(digest), 2))
+                assert status == 200 and json.loads(metadata) == {"fingerprint": expected}
+                assert headers["Cache-Control"] == "no-store"
                 assert (
                     request(
                         "/v1/models", headers={"Authorization": "Bearer " + regular}
@@ -375,6 +402,11 @@ def main():
                 assert b"/_lemongate/session.js" not in body, (
                     "logged-out browser reached Lemonade"
                 )
+                assert request("/_lemongate/ca.crt")[1] == ca.read_bytes(), (
+                    "public CA download unavailable after logout"
+                )
+                for path in ("/_lemongate/connection", "/_lemongate/connect.js"):
+                    assert b"data-local-auto" in request(path)[1], path
                 # Stateless access JWTs remain usable until expiry: this is an
                 # explicit bounded limitation, not claimed immediate revocation.
                 assert (

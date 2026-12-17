@@ -75,9 +75,9 @@ Back in your normal server terminal, follow [Linux server setup](linux-server.md
 
 ## 5. Trust and connect
 
-[Allow the HTTPS port](troubleshooting.md#open-the-https-port), then [copy and trust the public CA](trust.md) on your laptop. Open a saved HTTPS address and enter your browser password.
+[Allow the HTTPS port](troubleshooting.md#open-the-https-port), then open a saved HTTPS address in your laptop’s browser. [Verify any certificate warning](trust.md#set-up-a-harness-from-the-menu) before signing in. Open the green corner leaf → **Connect a harness** to download the CA and follow the client setup instructions.
 
-The green corner leaf opens the API Console, logout and version information. [Connect an API client](trust.md#connect-a-harness) using Lemonade's regular key.
+The green corner leaf opens Connect a harness, the API Console, logout and version information. [Connect an API client](trust.md#connect-a-harness) using Lemonade's regular key.
 
 ## Reconfigure
 

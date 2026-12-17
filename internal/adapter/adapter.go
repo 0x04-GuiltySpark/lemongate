@@ -165,8 +165,22 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	r = r.WithContext(context.WithValue(r.Context(), originContextKey{}, selected))
 	mode := r.Header.Get("X-Lemongate-Mode")
-	if len(r.Header.Values("X-Lemongate-Mode")) != 1 || (mode != "browser" && mode != "api") {
+	if len(r.Header.Values("X-Lemongate-Mode")) != 1 || (mode != "browser" && mode != "api" && mode != "certificate") {
 		fail(w, 403, "untrusted request mode")
+		return
+	}
+	if mode == "certificate" {
+		// Only this fixed public certificate may bypass browser/API authentication.
+		if r.URL.Path != "/_lemongate/ca.crt" {
+			fail(w, http.StatusForbidden, "public certificate route only")
+			return
+		}
+		if r.Method != http.MethodGet {
+			w.Header().Set("Allow", "GET")
+			fail(w, http.StatusMethodNotAllowed, "method not allowed")
+			return
+		}
+		h.certificate(w)
 		return
 	}
 	if mode == "api" {
@@ -196,6 +210,21 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	switch r.URL.Path {
+	case "/_lemongate/connection":
+		if r.Method != http.MethodGet {
+			fail(w, http.StatusMethodNotAllowed, "method not allowed")
+			return
+		}
+		_, fingerprint, err := h.root()
+		if err != nil {
+			fail(w, http.StatusServiceUnavailable, "public CA certificate unavailable")
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("Cache-Control", "no-store")
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		json.NewEncoder(w).Encode(map[string]string{"fingerprint": fingerprint})
+		return
 	case "/_lemongate/version":
 		if r.Method != http.MethodGet {
 			fail(w, http.StatusMethodNotAllowed, "method not allowed")
@@ -206,7 +235,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		json.NewEncoder(w).Encode(h.releases.status(r.Context()))
 		return
-	case "/_lemongate/session.js", "/_lemongate/session.css", "/_lemongate/console.js":
+	case "/_lemongate/session.js", "/_lemongate/session.css", "/_lemongate/console.js", "/_lemongate/connect.js":
 		serveSessionAsset(w, r)
 		return
 	case "/_lemongate/connect":
@@ -411,7 +440,7 @@ func (h *Handler) connect(w http.ResponseWriter, r *http.Request) {
 	page.Execute(w, struct{ Origin, Fingerprint string }{r.Context().Value(originContextKey{}).(string), fingerprint})
 }
 
-var page = template.Must(template.New("connect").Parse(`<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Connect a harness · LemonGate</title><style>:root{color-scheme:light dark;font:16px/1.65 system-ui,sans-serif;background:light-dark(#faf9ef,#171a12);color:light-dark(#253022,#e8eddd)}body{max-width:820px;margin:5vh auto;padding:24px}a{color:light-dark(#436720,#d4e681)}h1{font-size:clamp(2rem,6vw,3.2rem);line-height:1.1;letter-spacing:-.04em}h2{font-size:1.2rem}section{background:light-dark(#fffef8,#22271b);border:1px solid light-dark(#dce1ce,#404731);border-radius:18px;padding:24px;margin:20px 0}pre,code{font-family:ui-monospace,monospace}pre{padding:16px;border-radius:9px;background:light-dark(#eef1e4,#15190f);overflow:auto;white-space:pre-wrap;word-break:break-all}small{opacity:.75}.download{display:inline-block;background:#d8e889;color:#23301c;padding:9px 18px;border-radius:9px;font-weight:650;text-decoration:none}nav{display:flex;gap:20px}.badge{letter-spacing:.12em;font-size:.8rem;font-weight:700}</style><nav><strong>LemonGate</strong><a href="/">Lemonade</a><a href="/auth/logout">Sign out</a></nav><p class="badge">YOUR MODELS. YOUR NETWORK.</p><h1>Connect a harness.</h1><p>Trust this server once, then use your native Lemonade API key. No second harness login or replacement key.</p><section><h2>1 · Trust your server</h2><p>For a first device, copy the public root certificate from the server over an already trusted connection, such as SSH. Compare its SHA-256 fingerprint before installing trust. This download is useful once your connection is trusted.</p><a class="download" href="/_lemongate/ca.crt">Download public CA certificate</a><p><small>SHA-256 fingerprint</small></p><pre>{{.Fingerprint}}</pre><p>The certificate is public. It grants no access to models. Never share a CA private key or disable TLS verification.</p></section><section><h2>2 · Configure your harness</h2><p>OpenAI-compatible base URL</p><pre>{{.Origin}}/v1</pre><p>Use your existing Lemonade key in the harness API-key setting. For a process that supports these CA environment variables:</p><pre># Node / Bun (verify your runtime's CA support)
+var page = template.Must(template.New("connect").Parse(`<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Connect a harness · LemonGate</title><style>:root{color-scheme:light dark;font:16px/1.65 system-ui,sans-serif;background:light-dark(#faf9ef,#171a12);color:light-dark(#253022,#e8eddd)}body{max-width:820px;margin:5vh auto;padding:24px}a{color:light-dark(#436720,#d4e681)}h1{font-size:clamp(2rem,6vw,3.2rem);line-height:1.1;letter-spacing:-.04em}h2{font-size:1.2rem}section{background:light-dark(#fffef8,#22271b);border:1px solid light-dark(#dce1ce,#404731);border-radius:18px;padding:24px;margin:20px 0}pre,code{font-family:ui-monospace,monospace}pre{padding:16px;border-radius:9px;background:light-dark(#eef1e4,#15190f);overflow:auto;white-space:pre-wrap;word-break:break-all}small{opacity:.75}.download{display:inline-block;background:#d8e889;color:#23301c;padding:9px 18px;border-radius:9px;font-weight:650;text-decoration:none}nav{display:flex;gap:20px}.badge{letter-spacing:.12em;font-size:.8rem;font-weight:700}</style><nav><strong>LemonGate</strong><a href="/">Lemonade</a><a href="/auth/logout">Sign out</a></nav><p class="badge">YOUR MODELS. YOUR NETWORK.</p><h1>Connect a harness.</h1><p>Trust this server once, then use your native Lemonade API key. No second harness login or replacement key.</p><section><h2>1 · Trust your server</h2><p>Download the public CA certificate below, or open the green corner leaf → Connect a harness for the guided client setup. If your browser shows a certificate warning, verify the server’s identity over a trusted channel before entering credentials or installing its CA. Shell export is an optional fallback; see the <a href="https://streaming-tech.github.io/lemongate/docs/troubleshooting/#export-the-ca-over-ssh-fallback">SSH export guide</a>.</p><a class="download" href="/_lemongate/ca.crt">Download public CA certificate</a><p><small>SHA-256 fingerprint</small></p><pre>{{.Fingerprint}}</pre><p>The certificate is public. It grants no access to models. Never share a CA private key or disable TLS verification.</p></section><section><h2>2 · Configure your harness</h2><p>OpenAI-compatible base URL</p><pre>{{.Origin}}/v1</pre><p>Use your existing Lemonade key in the harness API-key setting. For a process that supports these CA environment variables:</p><pre># Node / Bun (verify your runtime's CA support)
 export NODE_EXTRA_CA_CERTS="$PWD/lemongate-root.crt"
 # Python clients using HTTPX
 export SSL_CERT_FILE="$PWD/lemongate-root.crt"</pre><p>For system trust, review and run the command for your laptop (administrator access may be required). Browser trust can differ from your harness runtime.</p><pre># Fedora / RHEL

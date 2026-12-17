@@ -30,11 +30,4 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          go version
-          test -z "$(gofmt -l cmd internal)"
-          go vet ./...
-          go test -race -count=1 ./...
-          bash -n scripts/release-build.sh
-          bash -n install.sh scripts/test-install.sh
-          bash scripts/test-install.sh
-          node scripts/test-console.mjs
+          make lint test

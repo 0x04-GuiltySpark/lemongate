@@ -1,7 +1,9 @@
 name: Release
 on:
   push:
-    tags: ['v*']
+    branches: [master]
+    paths: ['VERSION']
+  workflow_dispatch:
 permissions:
   contents: read
 concurrency:
@@ -9,7 +11,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   publish:
-    if: github.repository == 'Streaming-Tech/lemongate'
+    if: github.repository == 'Streaming-Tech/lemongate' && github.ref == 'refs/heads/master'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:
@@ -17,29 +19,47 @@ jobs:
       packages: write
     env:
       GOTOOLCHAIN: local
-      TAG: ${{ github.ref_name }}
     steps:
-      - name: Fetch tagged source
+      - name: Fetch release source
         shell: bash
         run: |
           set -euo pipefail
           [[ "$GITHUB_SHA" =~ ^[0-9a-f]{40}$ ]]
-          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
           git init source
           cd source
           git remote add origin "https://github.com/${GITHUB_REPOSITORY}.git"
           git fetch --depth=1 origin "$GITHUB_SHA"
           git checkout --detach FETCH_HEAD
+          TAG=$(bash scripts/check-version.sh)
+          printf 'TAG=%s\n' "$TAG" >> "$GITHUB_ENV"
+          git fetch --tags --depth=1 origin
+          newest=$(git tag --list 'v*' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -1 || true)
+          if [[ -n $newest && $(printf '%s\n%s\n' "$newest" "$TAG" | sort -V | tail -1) != "$TAG" ]]; then
+            echo 'VERSION is older than an existing release tag' >&2
+            exit 1
+          fi
+          if git show-ref --verify --quiet "refs/tags/$TAG"; then
+            [[ $(git rev-parse "$TAG^{commit}") == "$GITHUB_SHA" ]] || {
+              echo 'VERSION tag already identifies another commit' >&2
+              exit 1
+            }
+            echo 'TAG_EXISTS=true' >> "$GITHUB_ENV"
+          else
+            echo 'TAG_EXISTS=false' >> "$GITHUB_ENV"
+          fi
       - name: Test and build release bundles
         working-directory: source
         shell: bash
         run: |
           set -euo pipefail
+          python3 scripts/test-release.py
           go version
           go vet ./...
           go test -race -count=1 ./...
           bash scripts/test-install.sh
           node scripts/test-console.mjs
+          node scripts/test-connection.mjs
+          PYTHONDONTWRITEBYTECODE=1 python3 scripts/test-client-setup.py
           scripts/release-build.sh "$TAG"
           export LEMONGATE_AUTHCRUNCH_TEST="$PWD/dist/lemongate_${TAG#v}_linux_amd64/bin/authcrunch"
           export LEMONGATE_BINARY_TEST="$PWD/dist/lemongate_${TAG#v}_linux_amd64/bin/lemongate"
@@ -59,6 +79,10 @@ jobs:
             echo 'Release already exists; refusing to replace it' >&2
             exit 1
           fi
+          if [[ $TAG_EXISTS == false ]]; then
+            gh api --method POST "repos/$GITHUB_REPOSITORY/git/refs" \
+              -f "ref=refs/tags/$TAG" -f "sha=$GITHUB_SHA" > /dev/null
+          fi
           image=ghcr.io/streaming-tech/lemongate
           mkdir -p dist/container/state
           touch dist/container/state/.keep
@@ -70,7 +94,7 @@ jobs:
           trap 'docker logout ghcr.io >/dev/null 2>&1 || true' EXIT
           docker push "$image:$TAG"
           docker save "$image:$TAG" | gzip -n > "dist/lemongate_${TAG#v}_linux_amd64_image.tar.gz"
-          (cd dist && sha256sum lemongate_*.tar.gz > SHA256SUMS)
+          (cd dist && sha256sum lemongate_*.tar.gz setup-client.py > SHA256SUMS)
           cat > dist/release-notes.md <<'NOTES'
           Linux amd64/arm64 binary bundles include LemonGate and AuthCrunch. Container image: `ghcr.io/streaming-tech/lemongate:RELEASE_TAG` (Linux amd64). The `latest` image follows the most recently published release.
 
@@ -110,7 +134,7 @@ jobs:
           [First-time manual installation](https://github.com/Streaming-Tech/lemongate/blob/RELEASE_TAG/docs/install.md) | [Backup and recovery](https://github.com/Streaming-Tech/lemongate/blob/RELEASE_TAG/docs/upgrades.md) | [CA trust](https://github.com/Streaming-Tech/lemongate/blob/RELEASE_TAG/docs/trust.md)
           NOTES
           sed -i "s/RELEASE_TAG/$TAG/g" dist/release-notes.md
-          gh release create "$TAG" dist/lemongate_*.tar.gz dist/SHA256SUMS \
+          gh release create "$TAG" dist/lemongate_*.tar.gz dist/setup-client.py dist/SHA256SUMS \
             --repo "$GITHUB_REPOSITORY" --verify-tag --draft --title "LemonGate $TAG" \
             --notes-file dist/release-notes.md
           docker tag "$image:$TAG" "$image:latest"

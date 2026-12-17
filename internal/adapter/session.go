@@ -2,7 +2,9 @@ package adapter
 
 import (
 	"bytes"
+	"crypto/sha256"
 	_ "embed"
+	"encoding/hex"
 	"io"
 	"mime"
 	"net/http"
@@ -16,8 +18,27 @@ var sessionScript []byte
 //go:embed session/console.js
 var consoleScript []byte
 
+//go:embed session/connect.js
+var connectionScript []byte
+
 //go:embed session/menu.css
 var sessionStyles []byte
+
+// A change to any UI asset invalidates the complete browser module graph.
+var sessionAssetVersion = assetVersion(sessionScript, sessionStyles, consoleScript, connectionScript)
+
+func assetVersion(assets ...[]byte) string {
+	h := sha256.New()
+	for _, data := range assets {
+		h.Write(data)
+		h.Write([]byte{0})
+	}
+	return hex.EncodeToString(h.Sum(nil))[:16]
+}
+
+func sessionAssetURL(name string) string {
+	return "/_lemongate/" + name + "?v=" + sessionAssetVersion
+}
 
 type browserContextKey struct{}
 
@@ -47,6 +68,8 @@ func serveSessionAsset(w http.ResponseWriter, r *http.Request) {
 		data, contentType = sessionStyles, "text/css; charset=utf-8"
 	} else if r.URL.Path == "/_lemongate/console.js" {
 		data = consoleScript
+	} else if r.URL.Path == "/_lemongate/connect.js" {
+		data = connectionScript
 	}
 	w.Header().Set("Content-Type", contentType)
 	w.Header().Set("X-Content-Type-Options", "nosniff")
@@ -82,7 +105,7 @@ func injectSessionMenu(r *http.Response) error {
 		}
 		if location := documentHeadStart.FindIndex(prefix); location != nil {
 			i := location[1]
-			markup := []byte(`<script defer src="/_lemongate/session.js"></script>`)
+			markup := []byte(`<script defer src="` + sessionAssetURL("session.js") + `"></script>`)
 			injected := make([]byte, 0, len(prefix)+len(markup))
 			injected = append(injected, prefix[:i]...)
 			injected = append(injected, markup...)

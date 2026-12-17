@@ -129,6 +129,10 @@ func Caddyfile(state string, c Config, signing string) (string, error) {
     }
    }
   }
+  handle /_lemongate/ca.crt {
+   request_header X-Lemongate-Mode certificate
+   reverse_proxy %s
+  }
   @machine header Authorization *
   handle @machine {
    request_header X-Lemongate-Mode api
@@ -248,7 +252,7 @@ func Caddyfile(state string, c Config, signing string) (string, error) {
 			authority += "(:443)?"
 		}
 		authority = "(?i)^" + authority + "$"
-		fmt.Fprintf(&sites, siteTemplate, address, tls, q(authority), q(value), q(value), q(upstream), q(upstream), api, q(upstream), browser, q(upstream))
+		fmt.Fprintf(&sites, siteTemplate, address, tls, q(authority), q(value), q(value), q(upstream), q(upstream), q(upstream), api, q(upstream), browser, q(upstream))
 	}
 	if c.TLS == "internal" {
 		var ports []string

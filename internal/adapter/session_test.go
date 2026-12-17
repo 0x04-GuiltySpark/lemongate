@@ -37,7 +37,7 @@ func TestBrowserDocumentGetsSessionMenuWithoutWeakeningCSP(t *testing.T) {
 		w := httptest.NewRecorder()
 		h.ServeHTTP(w, r)
 		body := w.Body.String()
-		if w.Code != 200 || !strings.Contains(body, `src="/_lemongate/session.js"`) || !strings.Contains(body, "İK · Lemonade") || strings.Index(body, "session.js") > strings.Index(body, "</HEAD >") {
+		if w.Code != 200 || !strings.Contains(body, `src="/_lemongate/session.js?v=`) || !strings.Contains(body, "İK · Lemonade") || strings.Index(body, "session.js") > strings.Index(body, "</HEAD >") {
 			t.Fatalf("invalid injected document: %d %s", w.Code, body)
 		}
 		if w.Header().Get("Content-Security-Policy") != policy || w.Header().Get("ETag") != "" || w.Header().Get("Content-Length") != "" || w.Header().Get("Cache-Control") != "no-store" {
@@ -154,11 +154,33 @@ func TestSessionMenuInjectedBeforeLargeInlineHead(t *testing.T) {
 	w := httptest.NewRecorder()
 	h.ServeHTTP(w, documentRequest(h, "/"))
 	body := w.Body.String()
-	markup := `<script defer src="/_lemongate/session.js"></script>`
+	markup := `<script defer src="` + sessionAssetURL("session.js") + `"></script>`
 	if w.Code != 200 || strings.Count(body, markup) != 1 || strings.Index(body, markup) > strings.Index(body, "<style>") {
 		t.Fatal("session script missing before large inline styles")
 	}
 	if strings.Replace(body, markup, "", 1) != source {
 		t.Fatal("injection altered the native document")
+	}
+}
+
+func TestAssetVersionChangesWithAnyModuleOrStyle(t *testing.T) {
+	assets := [][]byte{[]byte("menu"), []byte("styles"), []byte("console"), []byte("guide")}
+	before := assetVersion(assets...)
+	for i := range assets {
+		changed := append([][]byte(nil), assets...)
+		changed[i] = append(append([]byte(nil), changed[i]...), 'x')
+		if assetVersion(changed...) == before {
+			t.Fatalf("asset %d kept stale browser version", i)
+		}
+	}
+	h, _ := setup(t, protected)
+	for _, name := range []string{"session.js", "session.css", "console.js", "connect.js"} {
+		w := request(h, "GET", sessionAssetURL(name), "browser", "", "")
+		if w.Code != 200 || w.Body.Len() == 0 || w.Header().Get("Cache-Control") != "no-store" {
+			t.Fatalf("versioned asset failed: %s", name)
+		}
+		if got := request(h, "GET", sessionAssetURL(name), "api", "Bearer "+native, ""); got.Code != 403 {
+			t.Fatalf("version query bypassed authentication: %s", name)
+		}
 	}
 }

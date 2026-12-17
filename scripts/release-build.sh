@@ -2,7 +2,7 @@
 set -euo pipefail
 
 # AuthCrunch v1.7.0; official release SHA-256 values, not a moving tag.
-version=${1:?Usage: release-build.sh VERSION}
+version=${1:-$(bash "$(dirname -- "${BASH_SOURCE[0]}")/check-version.sh" "$(dirname -- "${BASH_SOURCE[0]}")/../VERSION")}
 [[ "$version" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || {
     echo 'Expected a vMAJOR.MINOR.PATCH version' >&2
     exit 1
@@ -12,6 +12,7 @@ export CGO_ENABLED=0
 root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
 cd "$root"
 mkdir -p dist/downloads
+cp scripts/setup-client.py dist/setup-client.py
 for arch in amd64 arm64; do
     case "$arch" in
     amd64) checksum=9e6f598cb87051b2879ade09f7b554741246335265994c893e85e9eb0a5a1a38 ;;
@@ -53,11 +54,12 @@ PY
     chmod 0755 "$bundle/bin/"*
     cp README.md "$bundle/README.md"
     cp install.sh "$bundle/install.sh"
+    cp scripts/setup-client.py "$bundle/setup-client.py"
     cp LICENSE "$bundle/licenses/LemonGate-LICENSE"
     cp -R third_party "$bundle/licenses/third_party"
     cp -R docs "$bundle/docs"
     printf 'LemonGate %s\nAuthCrunch 1.7.0\nPlatform linux/%s\n' "$version" "$arch" >"$bundle/VERSION"
     tar -C dist -czf "${bundle}.tar.gz" "$(basename "$bundle")"
 done
-(cd dist && sha256sum lemongate_*.tar.gz >SHA256SUMS)
+(cd dist && sha256sum lemongate_*.tar.gz setup-client.py >SHA256SUMS)
 echo 'Release bundles prepared in dist/'

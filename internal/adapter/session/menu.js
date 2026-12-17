@@ -1,11 +1,13 @@
 (() => {
   if (document.getElementById('lemongate-session')) return;
+  const assetVersion = new URL(document.currentScript?.src || location.href).searchParams.get('v');
+  const assetURL = name => '/_lemongate/' + name + (assetVersion ? '?v=' + encodeURIComponent(assetVersion) : '');
   const host = document.createElement('div');
   host.id = 'lemongate-session';
   const root = host.attachShadow({ mode: 'open' });
   const style = document.createElement('link');
   style.rel = 'stylesheet';
-  style.href = '/_lemongate/session.css';
+  style.href = assetURL('session.css');
   const shell = document.createElement('div');
   shell.className = 'shell';
   const button = document.createElement('button');
@@ -39,6 +41,18 @@
   consolePath.setAttribute('d', 'M4 4h16v16H4z M7 8l3 3-3 3 M12 15h5');
   consoleIcon.append(consolePath);
   apiConsole.append(consoleIcon, document.createTextNode('API Console'));
+  const downloadCA = document.createElement('button');
+  downloadCA.type = 'button';
+  downloadCA.setAttribute('aria-haspopup', 'dialog');
+  downloadCA.className = 'menu-item';
+  const downloadIcon = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  downloadIcon.setAttribute('viewBox', '0 0 24 24');
+  downloadIcon.setAttribute('aria-hidden', 'true');
+  downloadIcon.classList.add('logout-icon');
+  const downloadPath = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+  downloadPath.setAttribute('d', 'M12 3v12 M7 10l5 5 5-5 M5 16v5h14v-5');
+  downloadIcon.append(downloadPath);
+  downloadCA.append(downloadIcon, document.createTextNode('Connect a harness'));
   const divider = document.createElement('hr');
   const logout = document.createElement('a');
   logout.href = '/auth/logout';
@@ -61,7 +75,7 @@
   update.target = '_blank';
   update.rel = 'noopener noreferrer';
   footer.append(version, update);
-  panel.append(apiConsole, divider, logout, document.createElement('hr'), footer);
+  panel.append(apiConsole, downloadCA, divider, logout, document.createElement('hr'), footer);
   shell.append(button, panel);
   root.append(style, shell);
   document.body.append(host);
@@ -109,7 +123,7 @@
   apiConsole.addEventListener('click', async () => {
     apiConsole.disabled = true;
     try {
-      const { openConsole } = await import('/_lemongate/console.js');
+      const { openConsole } = await import(assetURL('console.js'));
       pinned = false;
       hovered = false;
       show(false);
@@ -117,6 +131,17 @@
     } catch {
       apiConsole.textContent = 'Could not open console. Reload and retry.';
     } finally { apiConsole.disabled = false; }
+  });
+  downloadCA.addEventListener('click', async () => {
+    downloadCA.disabled = true;
+    try {
+      const { openConnection } = await import(assetURL('connect.js'));
+      pinned = false;
+      hovered = false;
+      show(false);
+      openConnection(root, button);
+    } catch { downloadCA.textContent = 'Could not open guide. Reload and retry.'; }
+    finally { downloadCA.disabled = false; }
   });
   shell.addEventListener('pointerenter', (event) => {
     clearTimeout(leaveTimer);
